@@ -23,10 +23,32 @@ import kotlin.math.roundToInt
 
 class LibrioMediaModule : Module() {
   private val jobs = ConcurrentHashMap<String, AtomicBoolean>()
+
   private val imageExtension = Regex("\\.(jpe?g|png|webp|gif|avif)$", RegexOption.IGNORE_CASE)
 
   override fun definition() = ModuleDefinition {
     Name("LibrioMedia")
+    AsyncFunction("openExternalPdf") Coroutine { token: String, output: String ->
+      val view = listOfNotNull(OpenPdfActivity.latestView, appContext.currentActivity?.intent)
+        .firstOrNull { it.getStringExtra("librio.external.token") == token }
+      val document = view?.clipData?.getItemAt(0)?.uri ?: throw IOException("Reabra o PDF pelo aplicativo de origem.")
+      require(document.scheme == "content" && document.userInfo == null)
+      val context = checkNotNull(appContext.reactContext)
+      require(context.packageManager.resolveContentProvider(document.authority ?: "", 0)?.packageName != context.packageName)
+      withContext(Dispatchers.IO) {
+        val target = privateFile(output)
+        val resolver = context.contentResolver
+        resolver.openInputStream(document)?.use { input ->
+          target.outputStream().use { destination -> input.copyTo(destination) }
+        } ?: throw IOException("Documento indisponível.")
+        runCatching {
+          val name = android.provider.OpenableColumns.DISPLAY_NAME
+          resolver.query(document, arrayOf(name), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+          }
+        }.getOrNull() ?: "PDF"
+      }
+    }
 
     Function("contextMenuHaptic") {
       val activity = appContext.currentActivity
@@ -34,6 +56,19 @@ class LibrioMediaModule : Module() {
         activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
       }
       Unit
+    }
+
+    AsyncFunction("copyDocument") Coroutine { input: String, output: String ->
+      withContext(Dispatchers.IO) {
+        val uri = Uri.parse(input)
+        require(uri.scheme == "content")
+        val resolver = checkNotNull(appContext.reactContext).contentResolver
+        val target = privateFile(output)
+        resolver.openInputStream(uri)?.use { source ->
+          target.outputStream().use { destination -> source.copyTo(destination) }
+        } ?: throw IOException("Documento indisponível.")
+        Unit
+      }
     }
 
     Function("cancelComic") { jobId: String ->

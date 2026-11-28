@@ -205,13 +205,14 @@ export default function Library() {
     await perform(async () => {
       const result = await (fromFolder ? importLocalFolder() : importLocalFiles());
       if (!result) return;
-      const { imported, skipped, unavailable } = result;
+      const { imported, skipped, duplicates, unavailable } = result;
       const report = [
         imported === 1 ? '1 obra disponível offline' : `${imported} obras adicionadas para leitura offline`,
+        duplicates ? `${duplicates} já no acervo` : '',
         skipped ? `${skipped} com formato incompatível` : '',
         unavailable ? `${unavailable} que não puderam ser copiadas` : '',
       ].filter(Boolean);
-      notify('Importação concluída', report.join('. ') + '.', 'success');
+      notify(unavailable ? 'Confira o resultado da importação' : 'Importação concluída', report.join('. ') + '.', unavailable ? undefined : 'success');
     });
   }
 
@@ -247,7 +248,7 @@ export default function Library() {
   const rows: Row[] = [];
   for (const [category, group] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
     if (showingLocal) {
-      rows.push({ key: `category:${category}`, category, count: group.length });
+      if (category) rows.push({ key: `category:${category}`, category, count: group.length });
       group.sort((a, b) => compareChapterTitles(a.title, b.title) || a.key.localeCompare(b.key));
     }
     for (let i = 0; i < group.length; i += columns) rows.push({ key: group[i].key, entries: group.slice(i, i + columns) });

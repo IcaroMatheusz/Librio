@@ -1,6 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 
 type MediaModule = {
+  openExternalPdf?: (token: string, target: string) => Promise<string>;
+  copyDocument?: (uri: string, target: string) => Promise<void>;
   contextMenuHaptic?: () => void;
   extractComic?: (input: string, destination: string, coverOnly: boolean, jobId: string) => Promise<{ name: string; uri: string; aspectRatio: number }[]>;
   cancelComic?: (jobId: string) => void;

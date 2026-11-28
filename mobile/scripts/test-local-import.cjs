@@ -1,0 +1,82 @@
+// Exercise the production import/index logic with deterministic Android provider results.
+const assert = require('node:assert/strict');
+const { buildSync } = require('esbuild');
+const { Module } = require('node:module');
+const path = require('node:path');
+const { test } = require('node:test');
+const { outputFiles } = buildSync({
+  entryPoints: [path.join(__dirname, '../src/lib/local.ts')], bundle: true, platform: 'node',
+  packages: 'external', format: 'cjs', write: false,
+});
+
+test('seleção SAF, índice offline, duplicatas, categorias e progresso', async () => {
+  const storage = new Map();
+  const files = new Map();
+  let picked;
+  const reads = [];
+  class Entry {
+    constructor(...parts) { this.uri = parts.map(p => p.uri ?? p).join('/'); }
+    get exists() { return files.has(this.uri); }
+    get size() { return files.get(this.uri) ?? 0; }
+    get name() { return this.uri.split('/').pop(); }
+    create() {}
+    delete() { files.delete(this.uri); }
+    copy(target) { files.set(target.uri, this.size); }
+  }
+  const dependencies = {
+    '@react-native-async-storage/async-storage': {
+      getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+    },
+    'expo-document-picker': { getDocumentAsync: async options => {
+      assert.equal(options.copyToCacheDirectory, false);
+      assert.equal(options.multiple, true);
+      if (picked instanceof Error) throw picked;
+      return picked;
+    } },
+    'expo-file-system': { File: Entry, Directory: Entry, Paths: { document: 'file:///private' } },
+    'expo-file-system/legacy': {}, 'react-native': { Platform: { OS: 'android' } },
+    expo: { requireOptionalNativeModule: () => ({ copyDocument: async (uri, target) => {
+      reads.push(uri);
+      if (!files.has(uri)) throw Error('access denied');
+      files.set(target, files.get(uri));
+    } }) },
+  };
+  function restart() {
+    const m = new Module('local');
+    m.require = key => dependencies[key];
+    m._compile(outputFiles[0].text, 'local.cjs');
+    return m.exports;
+  }
+  let lib = restart();
+  const asset = (id, name, mimeType, size) => {
+    const uri = 'content://provider/document/' + id;
+    files.set(uri, size);
+    return { uri, name, mimeType, size };
+  };
+  const pdf = asset(1, 'Manual', 'application/pdf', 620);
+  picked = { assets: [pdf] };
+  assert.equal((await lib.importLocalFiles()).imported, 1);
+  picked = { assets: [pdf, asset(2, 'HQ.CBR', 'application/octet-stream', 230e6),
+    asset(3, 'HQ.CBZ', 'application/zip', 100), asset(4, 'Livro.epub', '', 150),
+    asset(5, 'Arquivo.zip', 'application/zip', 51), asset(6, 'Ausente.pdf', '', 132)] };
+  files.delete(picked.assets[5].uri);
+  assert.deepEqual(await lib.importLocalFiles(), { imported: 3, duplicates: 1, skipped: 1, unavailable: 1 });
+  assert.equal(reads.filter(uri => uri === pdf.uri).length, 1);
+  lib = restart();
+  const books = await lib.readRememberedLocalFiles();
+  assert.deepEqual(books.map(b => b.format), ['pdf', 'cbr', 'cbz', 'epub']);
+  assert.equal(lib.localCategory(books[1]), '');
+  assert.equal(lib.localChapters(books, books[1]).count, 1);
+  const key = lib.localProgressKey(books[0]);
+  await lib.changeLocalCategory(books[0].uri, 'Pesquisa');
+  await lib.removeLocalSelection({ uri: books[0].uri });
+  picked = { assets: [pdf] };
+  assert.equal((await lib.importLocalFiles()).imported, 1);
+  const restored = (await lib.readRememberedLocalFiles())[0];
+  assert.equal(restored.category, 'Pesquisa');
+  assert.equal(key, lib.localProgressKey(restored));
+  picked = { canceled: true };
+  assert.equal(await lib.importLocalFiles(), null);
+  picked = Error('provider failure');
+  await assert.rejects(lib.importLocalFiles(), /provider failure/);
+});

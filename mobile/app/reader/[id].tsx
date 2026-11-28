@@ -26,6 +26,7 @@ import { useReaderSettings } from '../../src/components/ReaderSettings';
 import { LoadingIndicator } from '../../src/components/Loading';
 import { PagePicker } from '../../src/components/PagePicker';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
+import { nativeMedia } from '../../src/lib/nativeMedia';
 
 type Source = { file: File; format: ReadingFormat; title: string; key: string; cloudId?: string; localBook?: LocalBook };
 type Target = { id: string; uri?: string; volume?: string };
@@ -43,6 +44,20 @@ const modes: { value: ReadingMode; label: string }[] = [
   { value: 'manga', label: 'Mangá' },
   { value: 'vertical', label: 'Rolagem' },
 ];
+let externalCachePrepared = false;
+function externalSessionFile() {
+  const folder = new Directory(Paths.cache, 'librio-external');
+  folder.create({ intermediates: true, idempotent: true });
+  if (!externalCachePrepared) {
+    // A killed process cannot run the previous reader's unmount cleanup.
+    for (const entry of folder.list()) {
+      if (entry instanceof File && /^\d+-[a-z0-9]+\.pdf$/.test(entry.name)) entry.delete();
+    }
+    externalCachePrepared = true;
+  }
+  return new File(folder, `${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
+}
+
 const cloudDownloads = new Map<string, Promise<File>>();
 const cloudProgressWrites = new Map<string, Promise<void>>();
 
@@ -80,6 +95,7 @@ async function loadCheckpoint(source: Source) {
 }
 
 function saveCheckpoint(source: Source, checkpoint: Checkpoint, syncCloud: boolean) {
+  if (!source.key) return;
   void recordReading(source.key, checkpoint).catch(() => {});
   const bookId = source.cloudId;
   if (!bookId || !syncCloud) return;
@@ -148,11 +164,25 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
     const extraction = new AbortController();
     let extracted: Directory | null = null;
     let processing = false;
+    let temporaryPdf: File | undefined;
+    let copyingPdf = false;
 
     void (async () => {
       try {
         let opened: Source;
-        if (uri) {
+        if (id === 'external') {
+          if (!uri || !nativeMedia?.openExternalPdf) throw new Error('PDF indisponível');
+          temporaryPdf = externalSessionFile();
+          copyingPdf = true;
+          try {
+            const title = await nativeMedia.openExternalPdf(uri, temporaryPdf.uri);
+            if (!active) return;
+            opened = { file: temporaryPdf, title, format: 'pdf', key: '' };
+          } finally {
+            copyingPdf = false;
+            if (!active && temporaryPdf.exists) temporaryPdf.delete();
+          }
+        } else if (uri) {
           const books = await readRememberedLocalFiles();
           const book = books.find((entry) => entry.uri === uri || entry.sourceUri === uri);
           if (!book) {
@@ -201,7 +231,7 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
           });
         }
 
-        const saved = await loadCheckpoint(opened);
+        const saved: Checkpoint = opened.key ? await loadCheckpoint(opened) : { percent: 0 };
         if (!active) return;
         checkpoint.current = saved;
         setPercent(edge === 'start' ? 0 : edge === 'end' ? 100 : saved.percent);
@@ -254,6 +284,11 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
       } catch (cause) {
         if (!active) return;
         console.warn('Librio reader:', cause instanceof Error ? cause.name : 'open failed');
+        if (temporaryPdf?.exists) temporaryPdf.delete();
+        if (id === 'external') {
+          setError('Reabra o PDF pelo aplicativo de origem e confira se ele está disponível para leitura.');
+          return;
+        }
         setError(uri
           ? 'Confira se o arquivo está completo, sem senha e em um formato compatível.'
           : 'Confira sua conexão e tente abrir a obra novamente.');
@@ -263,6 +298,7 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
     return () => {
       active = false;
       extraction.abort();
+      if (!copyingPdf && temporaryPdf?.exists) temporaryPdf.delete();
       if (!processing && extracted?.exists) extracted.delete();
     };
   }, [id, uri, volume, edge, initialFont]);

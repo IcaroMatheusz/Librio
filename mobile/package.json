@@ -1,10 +1,11 @@
 {
   "name": "librio-mobile",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
+    "postinstall": "node scripts/pdf-tiles.mjs",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "build:rar-reader": "node scripts/build-rar-reader.mjs",

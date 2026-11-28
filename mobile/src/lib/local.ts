@@ -3,6 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { StorageAccessFramework } from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
+import { nativeMedia } from './nativeMedia';
 import { getReadingFormat, type LocalBook } from './types';
 import { adjacentChapters, compareChapterTitles } from './chapterNavigation';
 
@@ -13,7 +14,7 @@ const coversFolder = () => new Directory(Paths.document, 'librio-local-covers');
 let pendingWrite = Promise.resolve();
 
 export const localTitle = (name: string) => name.replace(/\.[^.]+$/, '');
-export const localCategory = (book: LocalBook) => book.category || folderDetails(book.sourceUri ?? book.uri)?.category || localTitle(book.name);
+export const localCategory = (book: LocalBook) => book.category ?? folderDetails(book.sourceUri ?? book.uri)?.category ?? localTitle(book.name);
 export const localFolder = (book: LocalBook) => book.folder ?? folderDetails(book.sourceUri ?? book.uri)?.folder;
 export const localProgressKey = (book: LocalBook) => PROGRESS_PREFIX + (book.sourceUri ?? book.uri);
 
@@ -75,6 +76,7 @@ export function localChapters(books: LocalBook[], current: LocalBook) {
     }
     return JSON.stringify([localCategory(book), folder?.uri, parent]);
   }
+  if (!localCategory(current)) return adjacentChapters([current], current);
   const key = group(current);
   const chapters = books.filter((book) => !book.removed && group(book) === key)
     .sort((left, right) => compareChapterTitles(left.name, right.name) || left.uri.localeCompare(right.uri));
@@ -158,42 +160,63 @@ export function restoreLocalCover(uri: string) {
   });
 }
 
-type Source = { file: File; name: string; sourceUri?: string; category?: string; folder?: LocalBook['folder'] };
-type ImportResult = { imported: number; skipped: number; unavailable: number };
+const mimeFormats: Partial<Record<string, LocalBook['format']>> = {
+  'application/pdf': 'pdf', 'application/epub+zip': 'epub',
+  'application/vnd.comicbook+zip': 'cbz', 'application/x-cbz': 'cbz',
+  'application/vnd.comicbook-rar': 'cbr', 'application/x-cbr': 'cbr',
+};
+type Source = {
+  file: File; name: string; size?: number; mimeType?: string; lastModified?: number;
+  sourceUri?: string; category?: string; folder?: LocalBook['folder'];
+};
+type ImportResult = { imported: number; skipped: number; duplicates: number; unavailable: number };
 
 async function importSources(sources: Source[], unavailable = 0): Promise<ImportResult> {
   const created: File[] = [];
+  const replaced: File[] = [];
+  let result: ImportResult;
   try {
-    return await updateIndex(async (books) => {
+    result = await updateIndex(async (books) => {
       const destination = libraryFolder();
       destination.create({ intermediates: true, idempotent: true });
       let imported = 0;
       let skipped = 0;
+      let duplicates = 0;
       for (const source of sources) {
-        const format = getReadingFormat(source.name.split('.').pop());
+        const mime = source.mimeType?.split(';')[0].trim().toLowerCase();
+        const format = getReadingFormat(source.name.match(/\.([^.]+)$/)?.[1]) ?? (mime && Object.prototype.hasOwnProperty.call(mimeFormats, mime) ? mimeFormats[mime] : undefined);
         if (!format) { skipped += 1; continue; }
         const key = source.sourceUri && documentKey(source.sourceUri);
         const existing = key ? books.findIndex((book) => documentKey(book.sourceUri ?? book.uri) === key) : -1;
         const previous = existing >= 0 ? books[existing] : undefined;
-        if (previous && getLocalFile(previous) && (!source.file.size || source.file.size === previous.size)) {
+        if (previous && getLocalFile(previous) && (!source.size || source.size === previous.size)) {
           if (previous.removed) { previous.removed = false; imported += 1; }
+          else duplicates += 1;
           previous.folder ??= source.folder;
-          previous.category ??= source.category;
+          if (!previous.category && source.category) previous.category = source.category;
           continue;
         }
 
         const target = new File(destination, `${Date.now()}-${Math.random().toString(36).slice(2)}.${format}`);
         try {
-          await source.file.copy(target);
-          if (target.size <= 0) throw new Error('Arquivo vazio');
+          if (source.file.uri.startsWith('content://') && nativeMedia?.copyDocument) {
+            await nativeMedia.copyDocument(source.file.uri, target.uri);
+          } else {
+            await source.file.copy(target);
+          }
+          if (target.size <= 0 || (source.size && target.size !== source.size)) throw new Error('Cópia incompleta');
           const book: LocalBook = {
             ...previous, uri: target.uri, name: source.name, format, size: target.size, removed: false,
             sourceUri: previous?.sourceUri ?? previous?.uri ?? source.sourceUri,
+            mimeType: source.mimeType ?? previous?.mimeType, lastModified: source.lastModified ?? previous?.lastModified,
             category: previous ? localCategory(previous) : source.category,
             folder: (previous && localFolder(previous)) || source.folder,
           };
-          if (previous) books[existing] = book;
-          else books.push(book);
+          if (previous) {
+            const oldFile = getLocalFile(previous);
+            if (oldFile) replaced.push(oldFile);
+            books[existing] = book;
+          } else books.push(book);
           created.push(target);
           imported += 1;
         } catch {
@@ -201,12 +224,16 @@ async function importSources(sources: Source[], unavailable = 0): Promise<Import
           if (target.exists) target.delete();
         }
       }
-      return { imported, skipped, unavailable };
+      return { imported, skipped, duplicates, unavailable };
     });
   } catch (error) {
     for (const file of created) if (file.exists) file.delete();
     throw error;
   }
+  for (const file of replaced) {
+    try { if (file.exists) file.delete(); } catch { /* The replacement has already been committed. */ }
+  }
+  return result;
 }
 
 export async function importLocalFolder() {
@@ -227,7 +254,7 @@ export async function importLocalFolder() {
       for (const item of directory.list()) {
         if (item instanceof Directory) directories.push(item);
         else if (getReadingFormat(item.name.split('.').pop())) {
-          sources.push({ file: item, name: item.name, sourceUri: item.uri, category: directory.name, folder: root });
+          sources.push({ file: item, name: item.name, size: item.size || undefined, sourceUri: item.uri, category: directory.name, folder: root });
         }
       }
     } catch {
@@ -238,15 +265,13 @@ export async function importLocalFolder() {
 }
 
 export async function importLocalFiles() {
-  if (Platform.OS === 'android') {
-    // MIME metadata can describe CBR, CBZ and EPUB as generic archives.
-    const selected = await File.pickFileAsync({ multipleFiles: true, mimeTypes: '*/*' });
-    if (selected.canceled) return null;
-    return importSources(selected.result.map((file) => ({ file, name: file.name, sourceUri: file.uri })));
-  }
-  const selected = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true, type: '*/*' });
+  const android = Platform.OS === 'android';
+  const selected = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: !android, type: '*/*' });
   if (selected.canceled) return null;
-  return importSources(selected.assets.map((asset) => ({ file: new File(asset.uri), name: asset.name })));
+  return importSources(selected.assets.map((asset) => ({
+    file: new File(asset.uri), name: asset.name, size: asset.size, mimeType: asset.mimeType,
+    sourceUri: android ? asset.uri : undefined, category: '', lastModified: asset.lastModified,
+  })));
 }
 
 export async function reconnectLocalBook(book: LocalBook) {
