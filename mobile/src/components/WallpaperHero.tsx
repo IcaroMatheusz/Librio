@@ -1,10 +1,10 @@
 import { useState, type PropsWithChildren } from 'react';
-import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Image, StyleSheet, View, type ImageSourcePropType, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { libraryGradients, libraryInk } from '../design/libraryTheme';
 
-export function WallpaperHero({ source, children, tall = false, compact = false, focalPoint = 0.66 }: PropsWithChildren<{
-  source: ImageSourcePropType; tall?: boolean; compact?: boolean; focalPoint?: number;
+export function WallpaperHero({ source, children, tall = false, compact = false, focalPoint = 0.66, style }: PropsWithChildren<{
+  source: ImageSourcePropType; tall?: boolean; compact?: boolean; focalPoint?: number; style?: StyleProp<ViewStyle>;
 }>) {
   const reduced = useReducedMotion();
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -13,8 +13,8 @@ export function WallpaperHero({ source, children, tall = false, compact = false,
   const ratio = dimensions?.height && dimensions.width ? dimensions.height / dimensions.width : loadedRatio;
   const coveredHeight = Math.max(size.height, size.width * ratio);
   return (
-    <Animated.View entering={reduced ? undefined : FadeIn.duration(150)} style={[styles.hero, tall && styles.tall, compact && styles.compact]}
-      onLayout={({ nativeEvent: { layout: { width, height } } }) => setSize({ width, height })}>
+    <Animated.View entering={reduced ? undefined : FadeIn.duration(150)} style={[styles.hero, tall && styles.tall, compact && styles.compact, style]}
+      onLayout={({ nativeEvent: { layout: { width, height } } }) => setSize((current) => current.width === width && current.height === height ? current : { width, height })}>
       <Image
         accessible={false}
         source={source}

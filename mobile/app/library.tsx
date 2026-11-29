@@ -19,7 +19,7 @@ import {
 import RarExtractor from '../src/components/RarExtractor';
 import { generateLocalCover, getLocalCover } from '../src/lib/localCovers';
 import { checkForAppUpdate, dismissAppUpdate, type AppUpdate } from '../src/lib/updates';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Book, LocalBook } from '../src/lib/types';
 import { compareChapterTitles } from '../src/lib/chapterNavigation';
 import { cloudProgressKey, hideFromResume, readCheckpoints, type Checkpoint } from '../src/lib/readingHistory';
@@ -63,8 +63,7 @@ export default function Library() {
   const { notify, notice, dismissNotice } = useLibraryFeedback();
   const { offline } = useLocalSearchParams<{ offline?: string }>();
   const guest = offline === '1';
-  const { width, columns, contentPadding, cardGap, maxContentWidth, isTablet } = useResponsiveLayout();
-  const insets = useSafeAreaInsets();
+  const { cardWidth, contentWidth, columns, contentPadding, cardGap, maxContentWidth, isTablet, height } = useResponsiveLayout();
   const [books, setBooks] = useState<Book[]>([]);
   const [local, setLocal] = useState<LocalBook[]>([]);
   const [covers, setCovers] = useState<Record<string, string | null>>({});
@@ -255,7 +254,6 @@ export default function Library() {
   }
   const freeBytes = storage ? Math.max(0, storage.max_bytes - storage.used_bytes) : 0;
   const quotaPercent = storage?.max_bytes ? Math.min(100, Math.max(0, storage.used_bytes / storage.max_bytes * 100)) : 0;
-  const cardWidth = (Math.min(width - insets.left - insets.right, maxContentWidth) - 2 * contentPadding - (columns - 1) * cardGap) / columns;
   const resume = [...localEntries, ...(!guest ? cloudEntries : [])].flatMap((entry) => {
     const key = entry.local ? localProgressKey(entry.local) : cloudProgressKey(entry.key);
     const saved = history[key];
@@ -263,10 +261,9 @@ export default function Library() {
     if (saved?.hidden || percent >= 100 || (percent <= 0 && !saved?.lastReadAt)) return [];
     return [{ entry, key, percent, saved }];
   }).sort((a, b) => (b.saved?.lastReadAt ?? 0) - (a.saved?.lastReadAt ?? 0) || compareChapterTitles(a.entry.title, b.entry.title));
-  const shelfWidth = Math.min(width - insets.left - insets.right, maxContentWidth) - contentPadding * 2;
   const resumeWidth = isTablet && resume.length > 1
-    ? Math.min(420, (shelfWidth - 10) / 2)
-    : Math.min(420, shelfWidth - (resume.length > 1 ? 20 : 0));
+    ? Math.min(420, (contentWidth - 10) / 2)
+    : Math.max(1, Math.min(420, contentWidth - (resume.length > 1 ? 20 : 0)));
 
   async function removeResume(key: string) {
     if (dismissing.current.has(key)) return;
@@ -325,7 +322,8 @@ export default function Library() {
                   </Pressable>}
               </View>
             </View>
-            {!search && <LibraryMasthead count={local.length + (guest ? 0 : books.length)} loading={!localLoaded || (!guest && !cloudLoaded)} tablet={isTablet} />}
+            {!search && <LibraryMasthead count={local.length + (guest ? 0 : books.length)} loading={!localLoaded || (!guest && !cloudLoaded)}
+              tablet={isTablet && height >= 500} />}
             {resume.length > 0 && !search && (
               <View style={s.group}>
                 <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Continuar lendo</Text>
@@ -378,7 +376,7 @@ export default function Library() {
                   </Pressable>;
                 })}
               </View>}
-              <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.controlBorder }]}>
+              <View style={[s.search, isTablet && s.wideSearch, { backgroundColor: colors.surface, borderColor: colors.controlBorder }]}>
                 <Lucide name="search" color={colors.muted} size={17} accessible={false} />
                 <TextInput accessibilityLabel="Buscar na estante" placeholder={showingLocal ? 'Buscar arquivos locais' : 'Buscar por título ou autor'}
                   placeholderTextColor={colors.muted} selectionColor={colors.accent} underlineColorAndroid="transparent"
@@ -446,6 +444,7 @@ const s = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 18, borderBottomWidth: StyleSheet.hairlineWidth },
   tab: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 3, borderBottomWidth: 2 },
   search: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
+  wideSearch: { width: '100%', maxWidth: 540, alignSelf: 'flex-start' },
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
   folderActions: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 4 },
   folderAction: { flex: 1, flexDirection: 'column', justifyContent: 'flex-start', gap: 5, paddingHorizontal: 4, paddingVertical: 9 },

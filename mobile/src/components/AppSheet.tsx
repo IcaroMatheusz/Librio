@@ -9,15 +9,17 @@ export function AppSheet({ title, visible, onClose, onShow, children }: PropsWit
   title: string; visible: boolean; onClose: () => void; onShow?: () => void;
 }>) {
   const { colors } = useLibraryTheme();
-  const wide = useWindowDimensions().width >= 768;
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const wide = width - insets.left - insets.right >= 600 && height - insets.top - insets.bottom >= 380;
   const reduced = useReducedMotion();
   return (
     <Modal transparent visible={visible} animationType={reduced ? 'none' : 'fade'} onRequestClose={onClose} onShow={onShow}
       statusBarTranslucent navigationBarTranslucent={Platform.OS !== 'android'} supportedOrientations={['portrait', 'landscape']}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'} style={[s.stage, {
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[s.stage, {
         backgroundColor: colors.scrim, justifyContent: wide ? 'center' : 'flex-end',
-        paddingTop: insets.top + 12, paddingLeft: insets.left, paddingRight: insets.right,
+        paddingTop: insets.top + 12, paddingLeft: insets.left + (wide ? 16 : 0),
+        paddingRight: insets.right + (wide ? 16 : 0), paddingBottom: wide ? insets.bottom + 12 : 0,
       }]}>
         <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={onClose} />
         <View accessibilityViewIsModal style={[s.sheet, { backgroundColor: colors.raised, paddingBottom: wide ? 20 : Math.max(insets.bottom, 8) + 8 }, wide && s.wide]}>

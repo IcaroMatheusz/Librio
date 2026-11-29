@@ -1,11 +1,11 @@
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import { libraryMetrics, useLibraryTheme } from '../design/libraryTheme';
 
-export function AppearancePreferences({ fade, onFade }: { fade: boolean; onFade: (value: boolean) => void }) {
+export function AppearancePreferences({ fade, onFade, slide, onSlide, reduced }: {
+  fade: boolean; onFade: (value: boolean) => void; slide: boolean; onSlide: (value: boolean) => void; reduced: boolean;
+}) {
   const { colors, preference, setPreference, persistenceError } = useLibraryTheme();
-  const reduced = useReducedMotion();
   return (
     <>
       <View style={s.field}>
@@ -34,12 +34,21 @@ export function AppearancePreferences({ fade, onFade }: { fade: boolean; onFade:
       <View style={[s.setting, { borderTopColor: colors.border }]}>
         <View style={s.titleBlock}>
           <Text style={[s.rowLabel, { color: colors.text }]}>Esmaecer ao carregar páginas</Text>
-          <Text style={[s.detail, { color: colors.muted }]}>{reduced ? 'Reduzir movimento está ativo no aparelho.' : 'Transição suave entre páginas do leitor.'}</Text>
+          <Text style={[s.detail, { color: colors.muted }]}>Transição de opacidade entre páginas.</Text>
         </View>
         <Switch accessibilityLabel="Esmaecer ao carregar páginas" value={fade}
           onValueChange={onFade}
           trackColor={{ false: colors.controlBorder, true: colors.accent }} thumbColor={fade ? colors.onAccent : colors.secondary} />
       </View>
+      <View style={[s.setting, { borderTopColor: colors.border }]}>
+        <View style={s.titleBlock}>
+          <Text style={[s.rowLabel, { color: colors.text }]}>Animação de deslizamento</Text>
+          <Text style={[s.detail, { color: colors.muted }]}>Desliza na passagem de página.</Text>
+        </View>
+        <Switch accessibilityLabel="Animação de deslizamento" value={slide} onValueChange={onSlide}
+          trackColor={{ false: colors.controlBorder, true: colors.accent }} thumbColor={slide ? colors.onAccent : colors.secondary} />
+      </View>
+      {reduced && <Text style={[s.detail, { color: colors.muted }]}>Reduzir movimento está ativo no aparelho.</Text>}
     </>
   );
 }

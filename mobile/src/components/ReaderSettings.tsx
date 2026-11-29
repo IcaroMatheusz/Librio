@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { Text } from 'react-native';
+import { AccessibilityInfo, Text } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useLibraryTheme } from '../design/libraryTheme';
 import { AppearancePreferences } from './AppearancePreferences';
@@ -8,12 +8,15 @@ import { AppSheet, useFeedback } from './AppSheet';
 import { normalizeRsvp, type RsvpSettings } from '../lib/rsvpSettings';
 
 const preferenceKey = 'librio:page-fade';
+const slideKey = 'librio:page-slide';
 const rsvpKey = 'librio:rsvp-settings';
 const Preferences = createContext<{
-  fade: boolean; enabled: boolean; setFade: (value: boolean, onStorageError?: () => void) => void; open: () => void;
+  fade: boolean; slide: boolean; reducedMotion: boolean;
+  setFade: (value: boolean, onStorageError?: () => void) => void;
+  setSlide: (value: boolean, onStorageError?: () => void) => void; open: () => void;
   rsvp: RsvpSettings; setRsvp: (value: Partial<RsvpSettings>) => void;
 }>({
-  fade: false, enabled: false, setFade: () => {}, open: () => {}, rsvp: normalizeRsvp(), setRsvp: () => {},
+  fade: false, slide: true, reducedMotion: false, setFade: () => {}, setSlide: () => {}, open: () => {}, rsvp: normalizeRsvp(), setRsvp: () => {},
 });
 
 export function useReaderSettings() { return useContext(Preferences); }
@@ -24,32 +27,42 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
   const [writeError, setWriteError] = useState(false);
   const [open, setOpen] = useState(false);
   const [fade, setFade] = useState(false);
+  const [slide, setSlide] = useState(true);
   const [rsvp, setRsvp] = useState(normalizeRsvp());
-  const reducedMotion = useReducedMotion();
-  const touched = useRef(false);
+  const [reducedMotion, setReducedMotion] = useState(useReducedMotion());
+  const revisions = useRef(new Map<string, number>());
+  const saved = useRef(Promise.resolve());
   const rsvpChanged = useRef(false);
   const rsvpWrite = useRef(Promise.resolve());
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(preferenceKey).then((value) => {
-      if (active && !touched.current) setFade(value === 'true');
+    void AsyncStorage.multiGet([preferenceKey, slideKey]).then((values) => {
+      if (!active) return;
+      const preferences = new Map(values);
+      if (!revisions.current.has(preferenceKey)) setFade(preferences.get(preferenceKey) === 'true');
+      if (!revisions.current.has(slideKey)) setSlide(preferences.get(slideKey) !== 'false');
     }).catch(() => {});
     void AsyncStorage.getItem(rsvpKey).then((value) => {
       if (active && !rsvpChanged.current && value) setRsvp(normalizeRsvp(JSON.parse(value)));
     }).catch(() => {});
-    return () => { active = false; };
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
+    return () => { active = false; motion.remove(); };
   }, []);
 
-  function changeFade(value: boolean, onStorageError?: () => void) {
-    touched.current = true;
+  function storeMotion(key: string, value: boolean, update: (value: boolean) => void, onStorageError?: () => void) {
+    const revision = (revisions.current.get(key) ?? 0) + 1;
+    revisions.current.set(key, revision);
     setWriteError(false);
-    setFade(value);
-    void AsyncStorage.setItem(preferenceKey, String(value)).catch(() => {
+    update(value);
+    saved.current = saved.current.then(() => AsyncStorage.setItem(key, String(value))).catch(() => {
+      if (revisions.current.get(key) !== revision) return;
       if (onStorageError) onStorageError();
       else setWriteError(true);
     });
   }
+  const changeFade = (value: boolean, onError?: () => void) => storeMotion(preferenceKey, value, setFade, onError);
+  const changeSlide = (value: boolean, onError?: () => void) => storeMotion(slideKey, value, setSlide, onError);
 
   function changeRsvp(value: Partial<RsvpSettings>) {
     rsvpChanged.current = true;
@@ -61,10 +74,11 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
   }
 
   return (
-    <Preferences.Provider value={{ fade, enabled: fade && !reducedMotion, setFade: changeFade, open: () => { setWriteError(false); setOpen(true); }, rsvp, setRsvp: changeRsvp }}>
+    <Preferences.Provider value={{ fade, slide, reducedMotion, setFade: changeFade, setSlide: changeSlide,
+      open: () => { setWriteError(false); setOpen(true); }, rsvp, setRsvp: changeRsvp }}>
       {children}
       <AppSheet title="Preferências de leitura" visible={open} onClose={() => setOpen(false)}>
-        <AppearancePreferences fade={fade} onFade={changeFade} />
+        <AppearancePreferences fade={fade} onFade={changeFade} slide={slide} onSlide={changeSlide} reduced={reducedMotion} />
         {writeError && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>Não foi possível salvar a preferência. Tente novamente.</Text>}
       </AppSheet>
     </Preferences.Provider>

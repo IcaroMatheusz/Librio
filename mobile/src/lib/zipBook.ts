@@ -128,7 +128,7 @@ export class ZipBook {
     return bytes;
   }
 
-  async extract(entry: Entry, target: File, signal: AbortSignal) {
+  async extract(entry: Entry, target: File, signal: Pick<AbortSignal, 'aborted'>) {
     const start = await this.dataOffset(entry);
     target.create();
     const writer = target.open(FileMode.WriteOnly);

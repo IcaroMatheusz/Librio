@@ -8,13 +8,13 @@ import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } 
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { Action, BookIcon } from '../../src/components/atoms';
+import { Action, BookIcon, useResponsiveLayout } from '../../src/components/atoms';
 import ComicReader from '../../src/components/ComicReader';
 import PdfReader, { type ReadingMode } from '../../src/components/PdfReader';
 import RarExtractor from '../../src/components/RarExtractor';
 import { getBookProgress, getBookUrl, markBookOpened, saveBookProgress } from '../../src/lib/library';
 import { getLocalFile, localChapters, localProgressKey, readRememberedLocalFiles, reconnectLocalBook } from '../../src/lib/local';
-import { extractNativeComic, readComicZip, readEpubHtml, type ReaderPage } from '../../src/lib/reader';
+import { extractNativeComic, indexComicZip, readEpubHtml, type IndexedComic, type ReaderPage } from '../../src/lib/reader';
 import { requireSupabase } from '../../src/lib/supabase';
 import { getReadingFormat, type Book, type LocalBook, type ReadingFormat } from '../../src/lib/types';
 import { estimateRemaining, sampleReadingPace, type ReadingPace } from '../../src/lib/readingPace';
@@ -25,6 +25,8 @@ import { IconButton } from '../../src/components/IconButton';
 import { useReaderSettings } from '../../src/components/ReaderSettings';
 import { LoadingIndicator } from '../../src/components/Loading';
 import { PagePicker } from '../../src/components/PagePicker';
+import { ReadingProgress } from '../../src/components/ReadingProgress';
+import type { PageCommand } from '../../src/lib/pageNavigation';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
 import { nativeMedia } from '../../src/lib/nativeMedia';
 
@@ -127,6 +129,7 @@ function ReaderSequence({ initial }: { initial: Target }) {
 function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
   Target & ReadingControls & { edge?: ChapterEdge; retry: () => void; openChapter: (target: Target, edge: ChapterEdge) => void }) {
   const s = useStyles();
+  const { height: windowHeight, isTablet } = useResponsiveLayout();
   const { mode: appearance, colors } = useLibraryTheme();
   const [source, setSource] = useState<Source | null>(null);
   const [recover, setRecover] = useState<LocalBook | null>(null);
@@ -135,19 +138,23 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [command, setCommand] = useState<{ page: number } | null>(null);
+  const [command, setCommand] = useState<PageCommand | null>(null);
   const [pages, setPages] = useState<ReaderPage[]>([]);
+  const [comicIndex, setComicIndex] = useState<IndexedComic>();
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [html, setHtml] = useState('');
   const [epubReady, setEpubReady] = useState(false);
   const [rsvpActive, setRsvpActive] = useState(false);
-  const { enabled: fade, open: openPreferences, rsvp, setRsvp } = useReaderSettings();
+  const { fade: fadePreference, slide: slidePreference, reducedMotion, open: openPreferences, rsvp, setRsvp } = useReaderSettings();
+  const fade = fadePreference && !reducedMotion;
+  const slide = slidePreference && !reducedMotion;
   const initialFont = useRef(fontScale).current;
   const [percent, setPercent] = useState(0);
   const [epubStats, setEpubStats] = useState({ words: 0, screens: 1, screen: 1 });
   const [chapters, setChapters] = useState<Chapters>({ index: -1, count: 0 });
   const moving = useRef(false);
   const displayedPage = useRef<number | null>(null);
+  const requestedPage = useRef<number | null>(null);
   const checkpoint = useRef<Checkpoint>({ percent: 0 });
   const [pace, setPace] = useState<ReadingPace>({ seconds: 0, fraction: 0 });
   const lastReading = useRef<{ position: number; time: number } | null>(null);
@@ -159,11 +166,19 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
   const epubSource = useMemo(() => ({ html }), [html]);
   const rsvpRunning = useRef(false);
 
+  const showComic = useCallback((found: ReaderPage[], localBook?: LocalBook) => {
+    const saved = checkpoint.current;
+    setPage(positionInChapter(found.length, saved.page, saved.percent, edge));
+    setPages(found);
+    if (localBook && found[0]) void saveAutomaticCover(localBook, new File(found[0].uri)).catch(() => {});
+  }, [edge]);
+
   useEffect(() => {
     let active = true;
     const extraction = new AbortController();
     let extracted: Directory | null = null;
     let processing = false;
+    let indexed: IndexedComic | undefined;
     let temporaryPdf: File | undefined;
     let copyingPdf = false;
 
@@ -274,8 +289,14 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
               setDirectory(fallback);
             }
           } else {
-            const found = await readComicZip(opened.file.uri, extracted, extraction.signal);
-            if (active) showComic(found, opened.localBook);
+            indexed = await indexComicZip(opened.file.uri, extracted);
+            if (!active) {
+              await indexed.close();
+              return;
+            }
+            const saved = checkpoint.current;
+            setPage(positionInChapter(indexed.count, saved.page, saved.percent, edge));
+            setComicIndex(indexed);
           }
         } finally {
           processing = false;
@@ -299,19 +320,25 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
       active = false;
       extraction.abort();
       if (!copyingPdf && temporaryPdf?.exists) temporaryPdf.delete();
-      if (!processing && extracted?.exists) extracted.delete();
+      if (indexed) {
+        void indexed.close().finally(() => { if (extracted?.exists) extracted.delete(); }).catch(() => {});
+      } else if (!processing && extracted?.exists) extracted.delete();
     };
-  }, [id, uri, volume, edge, initialFont]);
+  }, [id, uri, volume, edge, initialFont, showComic]);
 
-  function showComic(found: ReaderPage[], localBook?: LocalBook) {
-    const saved = checkpoint.current;
-    const start = positionInChapter(found.length, saved.page, saved.percent, edge);
-    displayedPage.current = start;
-    setPage(start);
-    setTotal(found.length);
-    setPages(found);
-    if (localBook && found[0]) void saveAutomaticCover(localBook, new File(found[0].uri)).catch(() => {});
-  }
+  const needsComicLayout = mode === 'vertical' && !!comicIndex && pages.length === 0;
+  useEffect(() => {
+    if (!comicIndex || !needsComicLayout) return;
+    const controller = new AbortController();
+    void (async () => {
+      const ordered: ReaderPage[] = [];
+      for (let number = 1; number <= comicIndex.count && !controller.signal.aborted; number += 1) {
+        ordered.push(await comicIndex.getPage(number, controller.signal));
+      }
+      if (!controller.signal.aborted) setPages(ordered);
+    })().catch(() => { if (!controller.signal.aborted) setError('Não foi possível montar a rolagem deste quadrinho.'); });
+    return () => controller.abort();
+  }, [comicIndex, needsComicLayout]);
 
   const persist = useCallback((value: number, current?: number, count = 0, word?: number) => {
     if (!source || moving.current || !Number.isFinite(value)) return;
@@ -337,14 +364,15 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
     saveCheckpoint(source, checkpoint.current, syncCloud);
   }, [source, volume]);
 
-  function onPage(current: number, count: number) {
+  const onPage = useCallback((current: number, count: number) => {
     if (moving.current || current < 1 || count < current) return;
     const changed = displayedPage.current !== null && displayedPage.current !== current;
+    requestedPage.current = null;
     displayedPage.current = current;
     setPage(current);
     setTotal(count);
     if (changed) persist(current / count * 100, current, count);
-  }
+  }, [persist]);
 
   function crossChapter(direction: ChapterDirection) {
     const target = direction === -1 ? chapters.previous : chapters.next;
@@ -356,23 +384,34 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
 
   function go(direction: ChapterDirection) {
     if (!total || moving.current) return;
-    const next = pageStep(page, total, direction);
+    const next = pageStep(requestedPage.current ?? displayedPage.current ?? page, total, direction);
     if (next === undefined) {
-      crossChapter(direction);
+      if (requestedPage.current === null) crossChapter(direction);
       return;
     }
-    showPage(next);
+    showPage(next, 'step');
   }
 
-  function showPage(next: number) {
-    onPage(next, total);
-    setCommand({ page: next });
+  function showPage(next: number, kind: PageCommand['kind']) {
+    if (next < 1 || next > total || next === requestedPage.current) return;
+    if (next === displayedPage.current) requestedPage.current = null;
+    else requestedPage.current = next;
+    setCommand({ page: next, kind });
   }
 
   function jumpToPage(next: number) {
     lastReading.current = null;
     if (textMode) epub.current?.injectJavaScript(`window.LibrioJumpToScreen?.(${next});true;`);
-    else showPage(next);
+    else showPage(next, 'jump');
+  }
+
+  function changeMode(value: ReadingMode) {
+    if (value === mode) return;
+    const current = displayedPage.current;
+    requestedPage.current = null;
+    // The horizontal modes share their resident pages and the current command.
+    setCommand(current ? { page: current, kind: 'jump' } : null);
+    setMode(value);
   }
 
   function tapPage(x: number, width: number) {
@@ -458,6 +497,16 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
   }, [source, ready, displayPercent, page, textMode, edge, volume]);
 
   useEffect(() => {
+    const book = source?.localBook;
+    if (!ready || !comicIndex || !book) return;
+    const controller = new AbortController();
+    void comicIndex.getPage(1, controller.signal).then(({ uri: coverUri }) => {
+      if (!controller.signal.aborted) return saveAutomaticCover(book, new File(coverUri));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [source, comicIndex, ready]);
+
+  useEffect(() => {
     if (ready && !rsvpActive && !lastReading.current) lastReading.current = { position, time: Date.now() };
   }, [ready, position, rsvpActive]);
 
@@ -494,22 +543,26 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
             initialProgress={edge === 'start' ? 0 : edge === 'end' ? 100 : checkpoint.current.percent}
             initialPage={displayedPage.current ?? (edge ? undefined : checkpoint.current.page)}
             fade={fade}
+            slide={slide}
             readingMode={mode}
             command={command}
             onPage={onPage}
             onTap={tapPage}
+            onStep={go}
             onError={() => setError('O PDF não pôde ser renderizado. Confira se ele está completo e sem senha.')}
           />
         )}
-        {!error && pages.length > 0 && (
-          <ComicReader pages={pages} page={page} mode={mode} command={command} fade={fade} hasPrevious={!!chapters.previous} hasNext={!!chapters.next}
-            onPage={(current) => onPage(current, pages.length)} onTap={tapPage} onChapter={crossChapter} />
+        {!error && (pages.length > 0 || comicIndex) && (
+          <ComicReader pages={pages} index={comicIndex} page={page} pending={requestedPage.current}
+            mode={needsComicLayout ? 'page' : mode} command={command} fade={fade} slide={slide} hasPrevious={!!chapters.previous} hasNext={!!chapters.next}
+            onPage={onPage} onTap={tapPage} onStep={go} onChapter={crossChapter}
+            onError={() => setError('Não foi possível exibir uma das páginas deste quadrinho.')} />
         )}
         {!error && source?.format === 'cbr' && directory && !pages.length && (
           <RarExtractor file={source.file} directory={directory} onComplete={(found) => showComic(found, source.localBook)} onStatus={setStatus} onError={setError} />
         )}
         {!error && textMode && !!html && (
-          <Animated.View entering={fade ? FadeIn.duration(180) : undefined} style={s.web}>
+          <View style={s.web}>
           <WebView<object>
             ref={epub}
             source={epubSource}
@@ -525,10 +578,10 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
             onRenderProcessGone={() => setError('O leitor de EPUB foi interrompido. Tente novamente.')}
             onMessage={onEpubMessage}
           />
-          </Animated.View>
+          </View>
         )}
         {(!ready || error) && (
-          <Animated.View entering={fade ? FadeIn.duration(180) : undefined} style={s.messageLayer}>
+          <View style={s.messageLayer}>
             {error ? (
               <View style={s.message}>
                 <BookIcon size={30} />
@@ -540,10 +593,11 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
             ) : (
               <LoadingIndicator label={status} />
             )}
-          </Animated.View>
+          </View>
         )}
         {showControls && (
-          <Animated.View entering={fade ? FadeIn.duration(170) : undefined} exiting={fade ? FadeOut.duration(140) : undefined} style={s.header}>
+          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)} style={s.header}>
+            <View style={s.headerContent}>
             <IconButton icon="arrow-left" label="Voltar à estante" onPress={back} />
             <View style={s.titleGroup}>
               <Text style={s.title} numberOfLines={2}>{source?.title ?? recover?.name ?? 'Leitor'}</Text>
@@ -555,14 +609,16 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
             </View>
             <IconButton icon="settings-2" label="Preferências de leitura" onPress={openPreferences} />
             {ready && <IconButton icon="maximize" label="Ocultar controles" onPress={() => setControls(false)} />}
+            </View>
           </Animated.View>
         )}
         {ready && showControls && (
-          <Animated.View entering={fade ? FadeIn.duration(180) : undefined} exiting={fade ? FadeOut.duration(140) : undefined} style={s.dock}>
+          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)}
+            style={[s.dock, isTablet && s.wideDock, windowHeight < 460 && s.shortDock]}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.dockContent}>
-            <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: displayPercent }} style={s.track}>
-              <View style={[s.fill, { width: `${displayPercent}%` }]} />
-            </View>
+            <ReadingProgress page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total}
+              screen={textMode} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage} />
+            {needsComicLayout && <Text style={s.meta} accessibilityLiveRegion="polite">Preparando a rolagem…</Text>}
             <View style={s.stats}>
               <View style={s.stat}>
                 <Lucide name="book-open" color={colors.accent} size={15} accessible={false} />
@@ -611,7 +667,7 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
                     key={value}
                     accessibilityRole="button"
                     accessibilityState={{ selected: mode === value }}
-                    onPress={() => setMode(value)}
+                    onPress={() => changeMode(value)}
                     style={[s.mode, mode === value && s.modeSelected]}
                   >
                     <Text style={[s.modeLabel, mode === value && s.modeLabelSelected]}>{label}</Text>
@@ -634,8 +690,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   header: {
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2,
     backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
-    flexDirection: 'row', alignItems: 'center', gap: 7, padding: 10,
   },
+  headerContent: { flexDirection: 'row', alignItems: 'center', gap: 7, padding: 10, alignSelf: 'center', width: '100%', maxWidth: 1240 },
   titleGroup: { flex: 1 },
   title: { color: colors.text, fontSize: 17, fontWeight: '800' },
   meta: { color: colors.muted, fontSize: 12, marginTop: 3 },
@@ -643,6 +699,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
     position: 'absolute', bottom: 8, zIndex: 2, width: '94%', maxWidth: 460, alignSelf: 'center',
     maxHeight: '72%', overflow: 'hidden', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.raised,
   },
+  wideDock: { maxWidth: 520 },
+  shortDock: { maxHeight: '56%' },
   dockContent: { padding: 10, gap: 8 },
   stats: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   statsPercent: { color: colors.accent, fontWeight: '800', fontVariant: ['tabular-nums'] },
@@ -651,8 +709,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   estimateBasis: { color: colors.muted, fontSize: 10, marginTop: 2 },
   chapterActions: { flexDirection: 'row', justifyContent: 'space-around', gap: 8, flexWrap: 'wrap' },
   dockRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  track: { height: 3, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.track },
-  fill: { height: '100%', backgroundColor: colors.accent },
   modes: { flexDirection: 'row', gap: 3, backgroundColor: colors.surface, borderRadius: 12, padding: 3 },
   mode: { flex: 1, minHeight: 44, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
   modeSelected: { backgroundColor: colors.accentSoft },

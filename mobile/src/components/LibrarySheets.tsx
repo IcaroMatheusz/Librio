@@ -45,8 +45,8 @@ export function LibrarySheets({ sheet, onClose, folders, cover, update, onDismis
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const { colors } = useLibraryTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const wide = width >= 768;
+  const { width, height } = useWindowDimensions();
+  const wide = width - insets.left - insets.right >= 600 && height - insets.top - insets.bottom >= 380;
   const reducedMotion = useReducedMotion();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const overlay = notice ?? confirmation;
@@ -98,8 +98,9 @@ export function LibrarySheets({ sheet, onClose, folders, cover, update, onDismis
       statusBarTranslucent navigationBarTranslucent={Platform.OS !== 'android'} supportedOrientations={['portrait', 'landscape']}>
       <View style={[s.root, { backgroundColor: colors.scrim }]}>
         <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={dismiss} />
-        <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'web' ? undefined : 'padding'}
-          style={[s.stage, wide && s.wideStage, { paddingTop: insets.top + 12, paddingLeft: insets.left, paddingRight: insets.right }]}>
+        <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[s.stage, wide && s.wideStage, { paddingTop: insets.top + 12, paddingLeft: insets.left + (wide ? 16 : 0),
+            paddingRight: insets.right + (wide ? 16 : 0), paddingBottom: wide ? insets.bottom + 12 : 0 }]}>
           <View accessibilityViewIsModal style={[s.panel, { backgroundColor: colors.raised, borderTopLeftRadius: libraryMetrics.radius.sheet,
             borderTopRightRadius: libraryMetrics.radius.sheet, paddingBottom: wide ? 20 : Math.max(insets.bottom, 8) + 8 },
             wide && { borderRadius: libraryMetrics.radius.sheet }]}>
@@ -182,8 +183,10 @@ function sheetTitle(sheet: LibrarySheet) {
 }
 
 function Preferences({ notify }: Pick<Props, 'notify'>) {
-  const { fade, setFade } = useReaderSettings();
-  return <AppearancePreferences fade={fade} onFade={value => setFade(value, () => notify('Preferência não salva', 'Tente novamente para salvar sua escolha.'))} />;
+  const { fade, slide, reducedMotion, setFade, setSlide } = useReaderSettings();
+  const storageError = () => notify('Preferência não salva', 'Tente novamente para salvar sua escolha.');
+  return <AppearancePreferences fade={fade} onFade={value => setFade(value, storageError)}
+    slide={slide} onSlide={value => setSlide(value, storageError)} reduced={reducedMotion} />;
 }
 
 type EditorProps = { busy: boolean; perform: Perform; onClose: () => void };

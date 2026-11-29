@@ -21,8 +21,8 @@ export default function ProfilePage() {
   const { colors } = useLibraryTheme();
   const reduced = useReducedMotion();
   const notify = useFeedback();
-  const { isTablet, contentPadding, maxContentWidth } = useResponsiveLayout();
-  const { fade, open: openPreferences } = useReaderSettings();
+  const { isLargeTablet: isTablet, contentPadding, maxContentWidth } = useResponsiveLayout();
+  const { fade, slide, open: openPreferences } = useReaderSettings();
   const [avatar, setAvatar] = useState<string | null>(null);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [username, setUsername] = useState('');
@@ -89,11 +89,11 @@ export default function ProfilePage() {
   const percent = storage?.max_bytes ? Math.min(100, Math.max(0, storage.used_bytes / storage.max_bytes * 100)) : 0;
   const meter = useSharedValue(0);
   const fill = useAnimatedStyle(() => ({ width: `${meter.value}%` as `${number}%` }));
-  useEffect(() => { meter.value = reduced ? percent : withTiming(percent, { duration: 200 }); }, [meter, percent, reduced]);
+  useEffect(() => { meter.set(reduced ? percent : withTiming(percent, { duration: 200 })); }, [meter, percent, reduced]);
 
   return (
     <Screen>
-        <FormScrollView contentContainerStyle={[s.content, { maxWidth: maxContentWidth, paddingHorizontal: contentPadding }]}>
+        <FormScrollView contentContainerStyle={[s.content, { maxWidth: Math.min(maxContentWidth, isTablet ? 1080 : 680), paddingHorizontal: contentPadding }]}>
           <View style={s.topBar}>
             <IconButton icon="arrow-left" label="Voltar à estante" onPress={() => router.canGoBack() ? router.back() : router.replace('/library')} />
             <Heading style={s.headerTitle}>Meu perfil</Heading>
@@ -179,6 +179,7 @@ export default function ProfilePage() {
                   <View style={s.identityCopy}>
                     <Text style={s.sectionTitle}>Preferências de leitura</Text>
                     <Text style={s.body}>Esmaecimento {fade ? 'ativado' : 'desativado'}</Text>
+                    <Text style={s.body}>Deslizamento {slide ? 'ativado' : 'desativado'}</Text>
                   </View>
                   <Lucide name="chevron-right" color={colors.muted} size={18} accessible={false} />
                 </Pressable>

@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import type { PdfReaderProps } from './PdfReader.android';
+import type { PdfReaderProps } from './PdfDocument';
+export type { PdfReaderProps, ReadingMode } from './PdfDocument';
 
 export default function PdfReader({ uri }: PdfReaderProps) {
   if (uri.startsWith('http') || uri.startsWith('blob:')) {

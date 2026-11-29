@@ -1,106 +1,67 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, PixelRatio, Platform, StyleSheet, View } from 'react-native';
-import Pdf, { type PdfRef } from 'react-native-pdf';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { libraryInk, useLibraryTheme } from '../design/libraryTheme';
+import { requireNativeView, uuid } from 'expo';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { StyleSheet, View, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { PagedReader } from './PagedReader';
+import PdfDocument, { type PdfReaderProps } from './PdfDocument';
+import { nativeMedia } from '../lib/nativeMedia';
+import { positionInChapter } from '../lib/chapterNavigation';
 
-export type ReadingMode = 'page' | 'manga' | 'vertical';
-export type PdfReaderProps = {
-  uri: string;
-  initialProgress: number;
-  initialPage?: number;
-  fade: boolean;
-  readingMode: ReadingMode;
-  command: { page: number } | null;
-  onPage: (current: number, total: number) => void;
-  onTap: (x: number, width: number) => void;
-  onError: () => void;
+export type { PdfReaderProps, ReadingMode } from './PdfDocument';
+
+type PdfPageProps = ViewProps & {
+  request: { document: string; page: number; resolution: number };
+  onPageReady: (event: NativeSyntheticEvent<{ aspectRatio: number }>) => void;
+  onPageError: () => void;
 };
+const PdfPage = nativeMedia?.openPdfPages ? requireNativeView<PdfPageProps>('LibrioMedia') : null;
 
 export default function PdfReader(props: PdfReaderProps) {
-  return <PdfDocument key={`${props.uri}-${props.readingMode}`} {...props} />;
+  const [fallback, setFallback] = useState(false);
+  if (!PdfPage || fallback || props.readingMode === 'vertical') return <PdfDocument {...props} />;
+  return <PdfPages key={props.uri} {...props} fallback={() => setFallback(true)} />;
 }
 
-function PdfDocument({ uri, initialProgress, initialPage, readingMode, command, fade, onPage, onTap, onError }: PdfReaderProps) {
-  const { colors } = useLibraryTheme();
-  const pdf = useRef<PdfRef>(null);
-  const source = useMemo(() => ({ uri }), [uri]);
-  const start = useRef({ page: initialPage, progress: initialProgress });
-  const waitingFor = useRef<number | null>(null);
-  const totalPages = useRef(0);
-  const lastCommand = useRef(command);
-  const lastPage = useRef<number | null>(null);
-  const zoom = useRef(1);
-  const [width, setWidth] = useState(0);
-  const opacity = useSharedValue(1);
-  const fadeStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
-  useEffect(() => { if (!fade) opacity.value = 1; }, [fade, opacity]);
-  const vertical = readingMode === 'vertical';
-  const reversed = readingMode === 'manga' && Platform.OS === 'android';
-  const mapPage = (current: number, total: number) => reversed ? total - current + 1 : current;
+function PdfPages({ uri, initialPage, initialProgress, fallback, ...props }: PdfReaderProps & { fallback: () => void }) {
+  const [document, setDocument] = useState<{ id: string; count: number }>();
+  const onFailure = useRef(fallback);
+  useLayoutEffect(() => { onFailure.current = fallback; }, [fallback]);
 
   useEffect(() => {
-    if (totalPages.current && command && command !== lastCommand.current) {
-      lastCommand.current = command;
-      const nativePage = mapPage(command.page, totalPages.current);
-      waitingFor.current = nativePage;
-      pdf.current?.setPage(nativePage);
-    }
-  }, [command, reversed]);
+    const id = uuid.v4();
+    let active = true;
+    let opened = false;
+    const open = nativeMedia?.openPdfPages;
+    if (!open) return;
+    void open(id, uri).then((count) => {
+      opened = true;
+      if (!active) {
+        nativeMedia?.closePdfPages?.(id);
+        return;
+      }
+      if (count > 0) setDocument({ id, count });
+      else onFailure.current();
+    }).catch(() => {
+      if (active) onFailure.current();
+    });
+    return () => {
+      active = false;
+      if (opened) nativeMedia?.closePdfPages?.(id);
+    };
+  }, [uri]);
 
-  function display(current: number, total: number) {
-    if (fade && lastPage.current !== current) {
-      opacity.value = lastPage.current === null ? 0 : 0.7;
-      opacity.value = withTiming(1, { duration: 180 });
-    }
-    lastPage.current = current;
-    onPage(current, total);
-  }
-
+  if (!document || !PdfPage) return <View style={styles.fill} />;
+  const Page = PdfPage;
   return (
-    <View style={styles.root} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-      <Animated.View style={[styles.root, fadeStyle]}>
-      <Pdf
-        ref={pdf}
-        source={source}
-        style={styles.pdf}
-        trustAllCerts={false}
-        enableDoubleTapZoom
-        minScale={1}
-        maxScale={4}
-        enablePaging={!vertical}
-        horizontal={!vertical}
-        enableRTL={readingMode === 'manga'}
-        fitPolicy={vertical ? 0 : 2}
-        renderActivityIndicator={() => <ActivityIndicator color={colors.accent} />}
-        onLoadComplete={(total) => {
-          const target = Math.max(1, Math.min(total, start.current.page ?? Math.round((total * start.current.progress) / 100)));
-          totalPages.current = total;
-          display(target, total);
-          const nativePage = mapPage(target, total);
-          if (nativePage !== 1) {
-            waitingFor.current = nativePage;
-            pdf.current?.setPage(nativePage);
-          }
-        }}
-        onPageChanged={(current, total) => {
-          if (!totalPages.current || (waitingFor.current !== null && current !== waitingFor.current)) return;
-          waitingFor.current = null;
-          display(mapPage(current, total), total);
-        }}
-        onScaleChanged={(scale) => { zoom.current = scale; }}
-        onPageSingleTap={(_page, x) => {
-          const position = Platform.OS === 'android' ? x / PixelRatio.get() : x;
-          onTap(zoom.current > 1.03 ? width / 2 : position, width);
-        }}
-        onError={onError}
-      />
-      </Animated.View>
-    </View>
+    <PagedReader count={document.count} initialPage={positionInChapter(document.count, initialPage, initialProgress)}
+      command={props.command} manga={props.readingMode === 'manga'} fade={props.fade} slide={props.slide}
+      onPage={props.onPage} onTap={props.onTap} onStep={props.onStep} onError={fallback}
+      renderPage={({ page, resolution, onReady, onError }) => (
+        <Page accessible={false} style={StyleSheet.absoluteFill}
+          request={{ document: document.id, page, resolution }}
+          onPageReady={({ nativeEvent }) => onReady(nativeEvent.aspectRatio)} onPageError={onError} />
+      )}
+    />
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: libraryInk.canvas },
-  pdf: { flex: 1, backgroundColor: libraryInk.canvas },
-});
+const styles = StyleSheet.create({ fill: { flex: 1 } });

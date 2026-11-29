@@ -1,29 +1,29 @@
-import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   GestureDetector, useCompetingGestures, useExclusiveGestures, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture,
   type NativeGesture,
 } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { libraryInk } from '../config/colors';
-import type { ReaderPage } from '../lib/reader';
 
 const maximumScale = 4;
 const zoomThreshold = 1.03;
 
 type Props = {
-  image: ReaderPage; number: number; width: number; height: number; vertical: boolean; fade: boolean; zoomed: boolean;
+  children: ReactNode; aspectRatio: number; number: number; width: number; height: number; vertical: boolean; zoomed: boolean;
   zoomOwner: SharedValue<number>; scrollEnabled: SharedValue<boolean>; scrollGesture?: NativeGesture;
-  onTap: (x: number, width: number) => void; onZoomChange: (zoomed: boolean) => void;
+  onTap: (x: number, width: number) => void; onZoomChange?: (zoomed: boolean) => void;
+  onSwipe?: (direction: -1 | 1) => void; onZoomSettled?: (scale: number) => void;
 };
 
-export function ZoomableComicPage({ image, number, width, height, vertical, fade, zoomed, zoomOwner, scrollGesture,
-  scrollEnabled, onTap, onZoomChange }: Props) {
+export function ZoomableComicPage({ children, aspectRatio, number, width, height, vertical, zoomed, zoomOwner, scrollGesture,
+  scrollEnabled, onTap, onZoomChange, onSwipe, onZoomSettled }: Props) {
   const centerX = width / 2;
   const centerY = height / 2;
-  const fitWidth = Math.min(width, height * image.aspectRatio);
-  const fitHeight = Math.min(height, width / image.aspectRatio);
+  const fitWidth = Math.min(width, height * aspectRatio);
+  const fitHeight = Math.min(height, width / aspectRatio);
   const scale = useSharedValue(1);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
@@ -31,9 +31,6 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
   const pinching = useSharedValue(false);
   const baseline = useSharedValue({ scale: 1, x: 0, y: 0 });
   const origin = useSharedValue({ x: 0, y: 0 });
-  const opacity = useSharedValue(fade ? 0 : 1);
-
-  useEffect(() => { if (!fade) opacity.value = 1; }, [fade, opacity]);
 
   function limit(value: number, scaled: number, frame: number) {
     'worklet';
@@ -45,37 +42,41 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
     'worklet';
     const constrainedX = limit(nextX, nextScale * fitWidth, width);
     const constrainedY = limit(nextY, nextScale * fitHeight, height);
-    scale.value = animate ? withTiming(nextScale, { duration: 170 }) : nextScale;
-    x.value = animate ? withTiming(constrainedX, { duration: 170 }) : constrainedX;
-    y.value = animate ? withTiming(constrainedY, { duration: 170 }) : constrainedY;
+    scale.set(animate ? withTiming(nextScale, { duration: 170 }) : nextScale);
+    x.set(animate ? withTiming(constrainedX, { duration: 170 }) : constrainedX);
+    y.set(animate ? withTiming(constrainedY, { duration: 170 }) : constrainedY);
   }
 
-  function lock(locked: boolean) {
+  function lock(locked: boolean, resolution = 1) {
     'worklet';
-    zoomOwner.value = locked ? number : 0;
-    scrollEnabled.value = !locked;
-    panEnabled.value = locked;
-    scheduleOnRN(onZoomChange, locked);
+    zoomOwner.set(locked ? number : 0);
+    scrollEnabled.set(!locked);
+    panEnabled.set(locked);
+    if (onZoomChange) scheduleOnRN(onZoomChange, locked);
+    if (onZoomSettled) scheduleOnRN(onZoomSettled, resolution);
   }
 
   useAnimatedReaction(() => zoomOwner.value, (owner, previous) => {
     if (previous === number && owner !== number) {
-      panEnabled.value = false;
+      panEnabled.set(false);
       update(1, 0, 0);
     }
   });
+  useAnimatedReaction(() => [fitWidth, fitHeight], () => {
+    update(scale.value, x.value, y.value);
+  }, [fitWidth, fitHeight, width, height]);
 
   const pinch = usePinchGesture({
     simultaneousWith: scrollGesture,
-    onBegin: () => { if (zoomOwner.value === 0 || zoomOwner.value === number) scrollEnabled.value = false; },
+    onBegin: () => { if (zoomOwner.value === 0 || zoomOwner.value === number) scrollEnabled.set(false); },
     onActivate: (event) => {
       if (zoomOwner.value && zoomOwner.value !== number) return;
-      pinching.value = true;
+      pinching.set(true);
       cancelAnimation(scale);
       cancelAnimation(x);
       cancelAnimation(y);
-      baseline.value = { scale: scale.value, x: x.value, y: y.value };
-      origin.value = { x: event.focalX - centerX, y: event.focalY - centerY };
+      baseline.set({ scale: scale.value, x: x.value, y: y.value });
+      origin.set({ x: event.focalX - centerX, y: event.focalY - centerY });
     },
     onUpdate: (event) => {
       if (!pinching.value) return;
@@ -87,13 +88,13 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
     },
     onFinalize: () => {
       if (!pinching.value) {
-        scrollEnabled.value = zoomOwner.value === 0;
+        scrollEnabled.set(zoomOwner.value === 0);
         return;
       }
-      pinching.value = false;
+      pinching.set(false);
       const enlarged = scale.value > zoomThreshold;
       if (!enlarged) update(1, 0, 0, true);
-      lock(enlarged);
+      lock(enlarged, enlarged ? scale.value : 1);
     },
   });
 
@@ -103,6 +104,19 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
     minDistance: 5,
     onUpdate: ({ changeX, changeY }) => {
       if (!pinching.value) update(scale.value, x.value + changeX, y.value + changeY);
+    },
+  });
+  const swipeEnabled = useDerivedValue(() => Boolean(onSwipe) && zoomOwner.value === 0);
+  const swipe = usePanGesture({
+    enabled: swipeEnabled,
+    maxPointers: 1,
+    activeOffsetX: [-16, 16],
+    failOffsetY: [-22, 22],
+    onDeactivate: ({ canceled, translationX, velocityX }) => {
+      if (!canceled && !pinching.value && onSwipe && (Math.abs(translationX) >= Math.min(width * 0.16, 100)
+        || (Math.abs(translationX) >= 20 && Math.abs(velocityX) >= 450))) {
+        scheduleOnRN(onSwipe, translationX < 0 ? 1 : -1);
+      }
     },
   });
 
@@ -116,7 +130,7 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
       } else {
         const next = 2.5;
         update(next, (centerX - event.x) * (next - 1), (centerY - event.y) * (next - 1), true);
-        lock(true);
+        lock(true, next);
       }
     },
   });
@@ -128,9 +142,8 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
   });
   const taps = useExclusiveGestures(doubleTap, singleTap);
   const zoomOrTap = useCompetingGestures(pinch, taps);
-  const gesture = useSimultaneousGestures(zoomOrTap, pan);
+  const gesture = useSimultaneousGestures(zoomOrTap, pan, swipe);
   const animated = useAnimatedStyle(() => ({
-    opacity: opacity.value,
     transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
   }));
 
@@ -140,8 +153,7 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
         accessibilityHint="Use pinça ou dois toques para ajustar o zoom"
         accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => onTap(centerX, width)}
         style={[s.page, { width, height }]}>
-        <Animated.Image accessible={false} source={{ uri: image.uri }} resizeMode="contain" fadeDuration={0}
-          onLoadEnd={() => { opacity.value = fade ? withTiming(1, { duration: 180 }) : 1; }} style={[s.image, animated]} />
+        <Animated.View style={[StyleSheet.absoluteFill, animated]}>{children}</Animated.View>
       </View>
     </GestureDetector>
   );
@@ -149,5 +161,4 @@ export function ZoomableComicPage({ image, number, width, height, vertical, fade
 
 const s = StyleSheet.create({
   page: { alignSelf: 'center', overflow: 'hidden', backgroundColor: libraryInk.canvas },
-  image: { width: '100%', height: '100%' },
 });

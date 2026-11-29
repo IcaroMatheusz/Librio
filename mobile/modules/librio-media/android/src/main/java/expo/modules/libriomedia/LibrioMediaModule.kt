@@ -23,11 +23,21 @@ import kotlin.math.roundToInt
 
 class LibrioMediaModule : Module() {
   private val jobs = ConcurrentHashMap<String, AtomicBoolean>()
+  private val pdfPages = PdfPageStore()
 
   private val imageExtension = Regex("\\.(jpe?g|png|webp|gif|avif)$", RegexOption.IGNORE_CASE)
 
   override fun definition() = ModuleDefinition {
     Name("LibrioMedia")
+    OnDestroy { pdfPages.destroy() }
+    AsyncFunction("openPdfPages") Coroutine { id: String, input: String ->
+      pdfPages.open(id, privateFile(input))
+    }
+    Function("closePdfPages") { id: String -> pdfPages.close(id) }
+    View(PdfPageView::class) {
+      Events("onPageReady", "onPageError")
+      Prop("request") { view: PdfPageView, request: PdfPageRequest -> view.setRequest(pdfPages, request) }
+    }
     AsyncFunction("openExternalPdf") Coroutine { token: String, output: String ->
       val view = listOfNotNull(OpenPdfActivity.latestView, appContext.currentActivity?.intent)
         .firstOrNull { it.getStringExtra("librio.external.token") == token }
@@ -91,6 +101,9 @@ class LibrioMediaModule : Module() {
     AsyncFunction("renderPdfCover") Coroutine { input: String, output: String ->
       withContext(Dispatchers.IO) { renderPdfCover(privateFile(input), privateFile(output)) }
     }
+    AsyncFunction("comicAspectRatio") Coroutine { input: String ->
+      withContext(Dispatchers.IO) { imageAspectRatio(privateFile(input)) }
+    }
   }
 
   private fun privateFile(uri: String): File {
@@ -100,6 +113,12 @@ class LibrioMediaModule : Module() {
     val file = File(requireNotNull(parsed.path)).canonicalFile
     require(listOf(context.filesDir, context.cacheDir).any { file.path.startsWith(it.canonicalPath + File.separator) })
     return file
+  }
+
+  private fun imageAspectRatio(file: File): Double {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toDouble() / bounds.outHeight else 0.72
   }
 
   private fun extractComic(input: File, folder: File, coverOnly: Boolean, cancelled: AtomicBoolean): List<Map<String, Any>> {
@@ -137,9 +156,7 @@ class LibrioMediaModule : Module() {
           target.delete()
           continue
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        if (!coverOnly) BitmapFactory.decodeFile(target.path, bounds)
-        val aspectRatio = if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toDouble() / bounds.outHeight else 0.72
+        val aspectRatio = if (coverOnly) 0.72 else imageAspectRatio(target)
         pages.add(mapOf("name" to name, "uri" to Uri.fromFile(target).toString(), "aspectRatio" to aspectRatio))
         if (coverOnly) break
       }

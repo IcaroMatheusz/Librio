@@ -1,28 +1,14 @@
 import type { PropsWithChildren } from 'react';
-import { Text, useWindowDimensions, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LibraryButton, libraryMetrics, libraryType, useLibraryTheme } from '../design/libraryTheme';
+import { responsiveLayout } from '../lib/responsiveLayout';
 
 export function useResponsiveLayout() {
   const { width, height } = useWindowDimensions();
-  const isTablet = width >= 768;
-  const isLargeTablet = width >= 1024;
-  const columns = isLargeTablet ? 4 : isTablet ? 3 : width < 330 ? 1 : 2;
-  const contentPadding = isTablet ? 28 : 18;
-  const cardGap = isTablet ? 16 : 12;
-  const maxContentWidth = isLargeTablet ? 1120 : isTablet ? 840 : 540;
-
-  return {
-    width,
-    height,
-    isTablet,
-    isLargeTablet,
-    columns,
-    contentPadding,
-    cardGap,
-    maxContentWidth,
-  };
+  const safe = useSafeAreaInsets();
+  return responsiveLayout(Math.max(0, width - safe.left - safe.right), Math.max(0, height - safe.top - safe.bottom));
 }
 
 export function Screen({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
@@ -35,7 +21,7 @@ export function BookIcon({ size = 20, color }: { size?: number; color?: string }
   return <Lucide name="book-open" size={size} color={color ?? colors.accent} accessible={false} />;
 }
 
-export function Surface({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
+export function Surface({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   const { colors } = useLibraryTheme();
   return <View style={[{ padding: 16, borderRadius: libraryMetrics.radius.card, backgroundColor: colors.surface }, style]}>{children}</View>;
 }

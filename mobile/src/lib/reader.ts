@@ -6,9 +6,18 @@ import { nativeMedia } from './nativeMedia';
 import { epubView } from './epubView';
 
 export type ReaderPage = { uri: string; aspectRatio: number };
+export type IndexedComic = {
+  count: number;
+  getPage: (page: number, signal: AbortSignal) => Promise<ReaderPage>;
+  close: () => Promise<void>;
+};
 const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|avif)$/i;
 
 export async function getComicPage(file: File): Promise<ReaderPage> {
+  if (nativeMedia?.comicAspectRatio) {
+    const aspectRatio = await nativeMedia.comicAspectRatio(file.uri).catch(() => 0.72);
+    return { uri: file.uri, aspectRatio };
+  }
   const size = await Image.getSize(file.uri).catch(() => null);
   return { uri: file.uri, aspectRatio: size && size.width > 0 && size.height > 0 ? size.width / size.height : 0.72 };
 }
@@ -24,8 +33,59 @@ function mimeFor(name: string) {
   return 'image/png';
 }
 
-function compareNatural(left: string, right: string) {
-  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+const compareNatural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+
+function comicEntries(archive: ZipBook) {
+  const entries = [...archive.entries.values()].filter((entry) => entry.size > 0 && IMAGE_EXTENSIONS.test(entry.name))
+    .sort((left, right) => compareNatural(left.name, right.name));
+  if (!entries.length) throw new Error('O arquivo CBZ não contém páginas de imagem compatíveis.');
+  return entries;
+}
+
+export async function indexComicZip(uri: string, folder: Directory): Promise<IndexedComic> {
+  const archive = await ZipBook.open(uri);
+  try {
+    const entries = comicEntries(archive);
+    const pages = new Map<number, ReaderPage>();
+    let queue = Promise.resolve();
+    let closed = false;
+    return {
+      count: entries.length,
+      getPage(number, signal) {
+        const cancellation = { get aborted() { return closed || signal.aborted; } };
+        const next = queue.then(async () => {
+          if (cancellation.aborted) throw new Error('Extração cancelada.');
+          const existing = pages.get(number);
+          if (existing) return existing;
+          const entry = entries[number - 1];
+          if (!entry) throw new Error('Página indisponível.');
+          const target = new File(folder, `${number}.${entry.name.split('.').pop()?.toLowerCase()}`);
+          try {
+            await archive.extract(entry, target, cancellation);
+            const page = await getComicPage(target);
+            pages.set(number, page);
+            return page;
+          } catch (error) {
+            if (target.exists) target.delete();
+            throw error;
+          }
+        });
+        // The ZIP handle has one mutable offset. Serialize reads and discard
+        // obsolete requests before reading their first block.
+        queue = next.then(() => {}, () => {});
+        return next;
+      },
+      close() {
+        if (closed) return queue;
+        closed = true;
+        queue = queue.then(() => archive.close());
+        return queue;
+      },
+    };
+  } catch (error) {
+    archive.close();
+    throw error;
+  }
 }
 
 export async function extractNativeComic(file: File, directory: Directory, signal: AbortSignal, coverOnly = false) {
@@ -46,9 +106,7 @@ export async function extractNativeComic(file: File, directory: Directory, signa
 export async function readComicZip(uri: string, folder: Directory, signal: AbortSignal, coverOnly = false): Promise<ReaderPage[]> {
   const archive = await ZipBook.open(uri);
   try {
-    const entries = [...archive.entries.values()].filter((entry) => entry.size > 0 && IMAGE_EXTENSIONS.test(entry.name))
-      .sort((left, right) => compareNatural(left.name, right.name));
-    if (!entries.length) throw new Error('O arquivo CBZ não contém páginas de imagem compatíveis.');
+    const entries = comicEntries(archive);
     const pages: ReaderPage[] = [];
     for (const entry of coverOnly ? entries.slice(0, 1) : entries) {
       if (signal.aborted) break;

@@ -84,6 +84,7 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
       let preferences=${JSON.stringify(normalizeRsvp())};
       let position=${initialPosition};
       let currentWord=${startWord};
+      let viewportWord=null;
       const words=[];
       let ready=false;
       let playing=false;
@@ -138,6 +139,18 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
         clearTimeout(scrollTimer);
         anchorPosition();
         window.scrollTo(0,range()*position);
+      }
+      function rememberViewport(){
+        viewportWord=words.length&&currentWord===null?visibleWord():null;
+      }
+      function reflow(){
+        if(currentWord===null&&viewportWord!==null&&position>0&&position<1){
+          const height=range();
+          position=height?clamp((scrollY+wordBounds(viewportWord).top-16)/height,0,1):0;
+        }
+        restore();
+        rememberViewport();
+        report();
       }
       function showWord(){
         const text=words[currentWord].text;
@@ -227,12 +240,12 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
         const height=range();
         position=height?Math.min(height,(screen-1)*innerHeight)/height:0;
         restore();
+        rememberViewport();
         report();
       };
       window.LibrioTextSize=(scale)=>{
         document.documentElement.style.setProperty('--reading-size',18*scale+'px');
-        restore();
-        report();
+        reflow();
       };
 
       closeButton.addEventListener('click',window.LibrioRsvpClose);
@@ -254,10 +267,11 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
         if(currentWord!==null) currentWord=words.length?clamp(currentWord,0,words.length-1):null;
         applyRsvp(preferences);
         restore();
+        rememberViewport();
         ready=true;
         report('ready');
       });
-      window.addEventListener('resize',()=>{ if(ready){ restore(); report(); } });
+      window.addEventListener('resize',()=>{ if(ready) reflow(); });
       window.addEventListener('scroll',()=>{
         clearTimeout(scrollTimer);
         scrollTimer=setTimeout(()=>{
@@ -265,6 +279,7 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
           currentWord=null;
           const height=range();
           position=height?clamp(scrollY/height,0,1):position;
+          rememberViewport();
           report();
         },140);
       });
