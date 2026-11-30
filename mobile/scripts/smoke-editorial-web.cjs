@@ -23,10 +23,13 @@ async function run() {
     const address = 'http://127.0.0.1:' + server.address().port;
     const now = new Date();
     const localDay = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+    const sourceUri = (key) => 'content://provider/document/primary%3AHQ%2FAbsolute%20Flash%20%23' + key + '.cbz';
     const fixture = {
       'librio:local-library:v2': ['01', '03', '30'].map((key) => ({
-        catalogId: key, uri: 'file:///fixture/' + key + '.cbz', name: 'Absolute Flash #' + key + '.cbz', format: 'cbz', size: 24, category: 'DC Comics',
+        catalogId: key, uri: 'file:///fixture/' + key + '.cbz', sourceUri: sourceUri(key),
+        name: 'Absolute Flash #' + key + '.cbz', format: 'cbz', size: 24, category: 'DC Comics',
       })),
+      ['librio:reader-progress:' + sourceUri('01')]: { percent: 42, page: 7, lastReadAt: now.getTime() },
       'librio:organization:v1:device': {
         version: 1, edits: {}, groups: [
           { id: 'flash', kind: 'series', title: 'Absolute Flash', members: ['01', '03', '30'].map((key) => ({ work: 'device:' + key, issue: key })) },
@@ -60,8 +63,17 @@ async function run() {
       await page.getByRole('textbox', { name: 'Editora', exact: true }).fill('Editora Revisada');
       await page.getByRole('button', { name: 'Salvar', exact: true }).click();
       await page.getByText('Editora Revisada', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Ler', exact: true }).click();
+      await page.waitForURL((url) => url.pathname === '/reader/local' && url.searchParams.get('localKey') === 'device:03');
+      await page.getByText('Absolute Flash #03.cbz', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Selecionar arquivo original' }).waitFor();
+      await page.getByRole('button', { name: 'Voltar à estante' }).click();
       await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await search.fill('');
+      await page.getByRole('button', { name: 'Continuar Absolute Flash #01', exact: true }).click();
+      await page.waitForURL((url) => url.pathname === '/reader/local' && url.searchParams.get('localKey') === 'device:01');
+      await page.getByText('Absolute Flash #01.cbz', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Voltar à estante' }).click();
       await page.getByRole('button', { name: /Universo Absolute/ }).click();
       await page.getByText('2 capítulos', { exact: true }).filter({ visible: true }).waitFor();
       assert.deepEqual(await page.getByText(/^Absolute Flash #0[13]$/).filter({ visible: true }).allTextContents(), ['Absolute Flash #03', 'Absolute Flash #01']);

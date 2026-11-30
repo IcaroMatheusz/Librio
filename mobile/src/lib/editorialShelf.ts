@@ -5,9 +5,9 @@ import { getLocalCover } from './localCovers';
 import { readOrganization, workId, type Editorial, type Organization, type ReadingContext } from './organization';
 import { cloudProgressKey, readCheckpoints, type Checkpoint } from './readingHistory';
 import type { Book, LocalBook } from './types';
+import type { ReaderTarget } from './libraryAccess';
 
 export type EditorialEntry = LibraryEntry & { editorial: Editorial };
-export type ReaderTarget = { id: string; uri?: string; volume?: string; offline?: string; remote?: string; context?: string; contextId?: string };
 
 export function makeEditorialEntry(entry: LibraryEntry, organization: Organization): EditorialEntry {
   const inherited = entry.local?.metadata;
@@ -25,7 +25,7 @@ export function entryIdentity(local?: LocalBook, book?: Book) {
 }
 
 export function readingTarget(entry: Pick<LibraryEntry, 'book' | 'local'>, guest: boolean, context?: ReadingContext, volume?: string, remote = false): ReaderTarget {
-  return { id: entry.book?.id ?? 'local', uri: remote ? undefined : entry.local?.sourceUri ?? entry.local?.uri,
+  return { id: entry.book?.id ?? 'local', localKey: !entry.book && entry.local && !remote ? workId(entry.local) : undefined,
     offline: guest ? '1' : undefined, remote: remote ? '1' : undefined,
     volume, context: context?.kind ?? 'independent', contextId: context?.id };
 }

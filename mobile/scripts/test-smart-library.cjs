@@ -56,6 +56,7 @@ test('abertura por capítulo ou estante mantém a cópia local e os IDs do volum
   const signals = [];
   const linked = { ...device, cloud: { id: cloud.id, userId: 'reader', downloaded: true } };
   const { resolveLibraryReading } = load('libraryAccess.ts', {
+    '@react-native-async-storage/async-storage': {},
     './supabase': { getShelfUserId: async () => 'reader' },
     './local': {
       readRememberedLocalFiles: async (user) => user === 'reader' ? [linked] : [device],
@@ -66,13 +67,61 @@ test('abertura por capítulo ou estante mantém a cópia local e os IDs do volum
       getCloudShelfBook: async (account, id) => { signals.push([account, id]); throw Error('offline'); },
     },
   });
-  const viaVolume = await resolveLibraryReading(cloud.id);
+  const viaVolume = await resolveLibraryReading({ id: cloud.id, volume: 'volume' });
   assert.equal(viaVolume.localBook, linked);
   assert.equal(viaVolume.book, cloud);
   assert.equal(viaVolume.cloudCheckpoint.percent, 17);
-  assert.equal((await resolveLibraryReading(cloud.id, device.uri, false, true)).localBook, undefined);
-  assert.equal((await resolveLibraryReading('local', device.uri, true)).book, undefined);
+  assert.equal((await resolveLibraryReading({ id: cloud.id, remote: '1' })).localBook, undefined);
+  assert.equal((await resolveLibraryReading({ id: 'local', uri: device.uri, offline: '1' })).book, undefined);
   assert.deepEqual(signals, []);
+});
+
+test('a obra local selecionada mantém a identidade, mesmo com escapes no URI e uma leitura recente na nuvem', async () => {
+  const onePiece = { ...device, name: 'One Piece.pdf', catalogId: 'one-piece', sourceUri: 'content://provider/document/primary%3Abooks%2FOne%20Piece.pdf' };
+  const next = { ...device, name: 'One Piece 2.pdf', uri: 'file:///next', catalogId: 'one-piece-2' };
+  const { resolveLibraryReading } = load('libraryAccess.ts', {
+    '@react-native-async-storage/async-storage': {},
+    './supabase': { getShelfUserId: async () => 'reader' },
+    './local': { readRememberedLocalFiles: async () => [onePiece, next], getLocalFile: () => ({ uri: 'available' }) },
+    './cloudShelf': {
+      readCloudCatalog: async () => ({ books: [cloud], progress: { [cloud.id]: { percent: 83 } } }),
+    },
+  });
+  const current = await resolveLibraryReading({ id: 'local', localKey: 'device:one-piece' });
+  assert.equal(current.localBook, onePiece);
+  assert.equal(current.cloudCheckpoint, undefined);
+  assert.equal((await resolveLibraryReading({ id: 'local', localKey: 'device:one-piece-2' })).localBook, next);
+  const legacy = await resolveLibraryReading({ id: 'local', uri: decodeURIComponent(onePiece.sourceUri) });
+  assert.equal(legacy.localBook, onePiece);
+  for (const target of [{}, { uri: 'content://provider/document/missing' }, { localKey: 'device:missing', uri: onePiece.sourceUri }]) {
+    const missing = await resolveLibraryReading({ id: 'local', ...target });
+    assert.equal(missing.localBook, undefined);
+    assert.equal(missing.book, undefined);
+    assert.equal(missing.cloudCheckpoint, undefined);
+  }
+});
+
+test('rota antiga ambígua e obra remota incorreta não reaproveitam a cópia de outra obra', async () => {
+  const first = { ...device, sourceUri: 'content://provider/document/Cap%2520itulo.pdf' };
+  const second = { ...device, uri: 'file:///other', sourceUri: 'content://provider/document/Cap%20itulo.pdf' };
+  const requests = [];
+  const { resolveLibraryReading } = load('libraryAccess.ts', {
+    '@react-native-async-storage/async-storage': {},
+    './supabase': { getShelfUserId: async () => 'reader' },
+    './local': { readRememberedLocalFiles: async () => [first, second], getLocalFile: () => ({ uri: 'available' }) },
+    './cloudShelf': {
+      readCloudCatalog: async () => ({ books: [], progress: {} }),
+      getCloudShelfBook: async (user, id) => { requests.push([user, id]); return cloud; },
+    },
+  });
+  assert.equal((await resolveLibraryReading({ id: 'local', uri: second.sourceUri })).localBook, undefined);
+  const fetched = await resolveLibraryReading({ id: cloud.id, uri: second.sourceUri });
+  assert.equal(fetched.localBook, undefined);
+  assert.equal(fetched.book, cloud);
+  const offline = await resolveLibraryReading({ id: cloud.id, uri: second.sourceUri, offline: '1' });
+  assert.equal(offline.localBook, undefined);
+  assert.equal(offline.book, undefined);
+  assert.deepEqual(requests, [['reader', cloud.id]]);
 });
 
 test('mantém metadados e ordem do volume por conta e reenvia somente progresso pendente', async () => {

@@ -14,7 +14,7 @@ import PdfReader, { type ReadingMode } from '../../src/components/PdfReader';
 import RarExtractor from '../../src/components/RarExtractor';
 import { cachedCloudFile, cachedVolumeOrder, cloudVolumeOrder, downloadCloudBook, flushCloudPosition, readSyncPreference } from '../../src/lib/cloudShelf';
 import { hasCloudLink, hasReadingPosition, latestCheckpoint } from '../../src/lib/libraryEntries';
-import { resolveLibraryReading } from '../../src/lib/libraryAccess';
+import { resolveLibraryReading, type ReaderTarget } from '../../src/lib/libraryAccess';
 import { getLocalFile, localChapters, localProgressKey, localTitle, reconnectLocalBook } from '../../src/lib/local';
 import { extractNativeComic, indexComicZip, readEpubHtml, type IndexedComic, type ReaderPage } from '../../src/lib/reader';
 import { getReadingFormat, type Book, type LocalBook, type ReadingFormat } from '../../src/lib/types';
@@ -31,12 +31,11 @@ import type { PageCommand } from '../../src/lib/pageNavigation';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
 import { nativeMedia } from '../../src/lib/nativeMedia';
 import { useFeedback } from '../../src/components/AppSheet';
-import type { ReaderTarget } from '../../src/lib/editorialShelf';
 import { contextChapters } from '../../src/lib/readerContext';
 import { validReadingContext, workId } from '../../src/lib/organization';
 import { useReadingActivity } from '../../src/lib/useReadingActivity';
 
-type Source = { file: File; format: ReadingFormat; title: string; key: string; book?: Book; localBook?: LocalBook; sync?: boolean; resumeEstimate?: string; account?: string; work?: string };
+type Source = { file: File; format: ReadingFormat; title: string; key: string; onDevice: boolean; book?: Book; localBook?: LocalBook; sync?: boolean; resumeEstimate?: string; account?: string; work?: string };
 type Target = ReaderTarget;
 type Chapters = { previous?: Target; next?: Target; count: number; index: number };
 type ReadingControls = {
@@ -86,9 +85,9 @@ function saveCheckpoint(source: Source, checkpoint: Checkpoint, syncCloud: boole
 }
 
 export default function Reader() {
-  const { id, uri, volume, offline, remote, context, contextId } = useLocalSearchParams<Target>();
-  return <ReaderSequence key={JSON.stringify([id, uri, volume, offline, remote, context, contextId])}
-    initial={{ id, uri, volume, offline, remote, context, contextId }} />;
+  const { id, localKey, uri, volume, offline, remote, context, contextId } = useLocalSearchParams<Target>();
+  return <ReaderSequence key={JSON.stringify([id, localKey, uri, volume, offline, remote, context, contextId])}
+    initial={{ id, localKey, uri, volume, offline, remote, context, contextId }} />;
 }
 
 function ReaderSequence({ initial }: { initial: Target }) {
@@ -103,7 +102,7 @@ function ReaderSequence({ initial }: { initial: Target }) {
     openChapter={(target, edge) => setSelection((current) => ({ target, edge, revision: current.revision + 1 }))} />;
 }
 
-function ReadingSession({ id, uri, volume, offline, remote, context, contextId, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
+function ReadingSession({ id, localKey, uri, volume, offline, remote, context, contextId, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
   Target & ReadingControls & { edge?: ChapterEdge; retry: () => void; openChapter: (target: Target, edge: ChapterEdge) => void }) {
   const s = useStyles();
   const notify = useFeedback();
@@ -179,13 +178,13 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
           try {
             const title = await nativeMedia.openExternalPdf(uri, temporaryPdf.uri);
             if (!active) return;
-            opened = { file: temporaryPdf, title, format: 'pdf', key: '' };
+            opened = { file: temporaryPdf, title, format: 'pdf', key: '', onDevice: true };
           } finally {
             copyingPdf = false;
             if (!active && temporaryPdf.exists) temporaryPdf.delete();
           }
         } else {
-          const selection = await resolveLibraryReading(id, uri, offline === '1', remote === '1', !!context);
+          const selection = await resolveLibraryReading({ id, localKey, uri, offline, remote });
           const { localBook, book } = selection;
           const localFile = localBook && getLocalFile(localBook);
           const linked = hasCloudLink(localBook, book);
@@ -205,8 +204,8 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
             const neighbors = localChapters(selection.local, localBook);
             if (active) setChapters({
               index: neighbors.index, count: neighbors.count,
-              previous: neighbors.previous && { id: 'local', uri: neighbors.previous.uri, offline },
-              next: neighbors.next && { id: 'local', uri: neighbors.next.uri, offline },
+              previous: neighbors.previous && { id: 'local', localKey: workId(neighbors.previous), offline },
+              next: neighbors.next && { id: 'local', localKey: workId(neighbors.next), offline },
             });
           }
           let file = localFile || (book && cachedCloudFile(book));
@@ -215,7 +214,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
             file = await downloadCloudBook(book);
           }
           if (!file) throw new Error('Arquivo indisponível');
-          opened = { file, format, title: localBook?.title ?? book?.title ?? localTitle(localBook?.name ?? ''),
+          opened = { file, format, onDevice: !!localFile, title: localBook?.title ?? book?.title ?? localTitle(localBook?.name ?? ''),
             key: cloudSource ? cloudProgressKey(cloudSource.id) : localBook ? localProgressKey(localBook) : '',
             book: cloudSource, localBook: localFile || linked ? localBook : undefined, sync: !!cloudSource && sync,
             resumeEstimate: book && !cloudSource ? cloudProgressKey(book.id) : undefined, account: selection.userId,
@@ -224,7 +223,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
             const neighbors = await contextChapters(activeContext, selection.local, localBook, book, selection.userId).catch(() => undefined);
             if (active && neighbors) setChapters(neighbors);
           }
-          if (volume && book) {
+          if (volume && book && !activeContext) {
             const showOrder = (order: string[]) => {
               const neighbors = adjacentChapters(order, book.id);
               if (active && neighbors.index >= 0) setChapters({
@@ -298,7 +297,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
           setError('Reabra o PDF pelo aplicativo de origem e confira se ele está disponível para leitura.');
           return;
         }
-        setError(uri
+        setError(id === 'local'
           ? 'Confira se o arquivo está completo, sem senha e em um formato compatível.'
           : 'Confira sua conexão e tente abrir a obra novamente.');
       }
@@ -312,7 +311,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
         void indexed.close().finally(() => { if (extracted?.exists) extracted.delete(); }).catch(() => {});
       } else if (!processing && extracted?.exists) extracted.delete();
     };
-  }, [activeContext, context, id, uri, volume, offline, remote, edge, initialFont, showComic]);
+  }, [activeContext, context, id, localKey, uri, volume, offline, remote, edge, initialFont, showComic]);
 
   const needsComicLayout = mode === 'vertical' && !!comicIndex && pages.length === 0;
   useEffect(() => {
@@ -376,7 +375,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
     void (async () => {
       try {
         if (target.id === 'unavailable') throw new Error('Arquivo indisponível');
-        const selected = await resolveLibraryReading(target.id, target.uri, target.offline === '1', false, !!target.context);
+        const selected = await resolveLibraryReading(target);
         if (selected.userId !== source?.account) return;
         if (!selected.localBook || !getLocalFile(selected.localBook)) {
           if (!selected.book) throw new Error('Arquivo indisponível');
@@ -486,7 +485,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
 
   function back() {
     if (router.canGoBack()) router.back();
-    else router.replace('/library');
+    else router.replace({ pathname: '/library', params: { offline } });
   }
 
   const textMode = source?.format === 'epub';
@@ -632,7 +631,7 @@ function ReadingSession({ id, uri, volume, offline, remote, context, contextId, 
               <Text style={s.title} numberOfLines={2}>{source?.title ?? recover?.name ?? 'Leitor'}</Text>
               {source && (
                 <Text numberOfLines={1} style={s.meta}>
-                  {source.format.toUpperCase()} · {chapters.count > 1 ? `Capítulo ${chapters.index + 1} de ${chapters.count}` : uri ? 'No aparelho' : 'Nuvem'}
+                  {source.format.toUpperCase()} · {chapters.count > 1 ? `Capítulo ${chapters.index + 1} de ${chapters.count}` : source.onDevice ? 'No aparelho' : 'Nuvem'}
                 </Text>
               )}
             </View>

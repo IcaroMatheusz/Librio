@@ -401,7 +401,7 @@ export default function Library() {
         group.members.some(({ work }) => lookup.get(work)?.key === entry.key));
     const context = fromResume ? valid ? last : undefined : filters.category ? { kind: 'category' as const, id: filters.category } : undefined;
     router.push({ pathname: '/reader/[id]', params: readingTarget(entry, guest, context,
-      entry.book && fromResume ? entry.checkpoint.volumeId : undefined, remote) });
+      entry.book && fromResume && !last ? entry.checkpoint.volumeId : undefined, remote) });
   }
 
   function details(kind: string, id?: string) {

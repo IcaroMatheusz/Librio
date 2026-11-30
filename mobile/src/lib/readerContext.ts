@@ -1,6 +1,7 @@
 import { adjacentChapters, compareChapterTitles } from './chapterNavigation';
 import { cachedVolumeOrder, readCloudCatalog } from './cloudShelf';
-import { entryIdentity, exactCopies, readingTarget, type ReaderTarget } from './editorialShelf';
+import { entryIdentity, exactCopies, readingTarget } from './editorialShelf';
+import type { ReaderTarget } from './libraryAccess';
 import { localCategory, localChapters } from './local';
 import { readOrganization, type ReadingContext } from './organization';
 import type { Book, LocalBook } from './types';
