@@ -59,8 +59,19 @@ test('recusa colisões e diferencia reboots, editoras e traduções', () => {
   assert.deepEqual(suggestSeries([{ id: 'a', title: 'Obra A', folder: 'Comics', format: 'cbr' }, { id: 'b', title: 'Obra B', folder: 'Comics', format: 'cbz' }], []), []);
 });
 
+test('bloqueia metadados contraditórios e não amplia uma série manual de conteúdo misto', () => {
+  const { seriesEvidence, suggestSeries } = load('seriesSuggestions.ts');
+  const onePiece = { id: 'one', title: 'One Piece #01', format: 'cbz' };
+  const mars = { id: 'mars', title: 'Caçador de Marte #01', format: 'cbz' };
+  const next = { id: 'next', title: 'One Piece #02', format: 'cbz' };
+  assert.equal(seriesEvidence({ ...mars, metadata: { series: 'One Piece', issue: '1' } }), undefined);
+  assert.equal(seriesEvidence({ ...mars, title: '01', filename: '01.cbz', folder: 'One Piece', metadata: { title: 'Caçador de Marte' } }), undefined);
+  const manual = { id: 'manual', kind: 'series', title: 'One Piece', members: [{ work: 'one' }, { work: 'mars' }] };
+  assert.deepEqual(suggestSeries([onePiece, mars, next], [manual], new Set(['next'])), []);
+});
+
 test('extrai metadados de ComicInfo e EPUB sem inferir informações ausentes', () => {
-  const { comicMetadata, epubMetadata } = load('editorialMetadata.ts', {
+  const { comicMetadata, epubMetadata, pdfEditorial } = load('editorialMetadata.ts', {
     'expo-file-system': {}, './nativeMedia': {}, './zipBook': {},
   });
   assert.deepEqual(Object.fromEntries(Object.entries(comicMetadata('<ComicInfo><Title>Capítulo &amp; extra</Title><Series>Saga</Series><Number>0</Number><Volume>2023</Volume><Penciller>Artista</Penciller></ComicInfo>')).filter(([, value]) => value)), {
@@ -69,6 +80,43 @@ test('extrai metadados de ComicInfo e EPUB sem inferir informações ausentes', 
   const epub = epubMetadata('<package><metadata><dc:title>Contos</dc:title><dc:creator>Autora</dc:creator><dc:language>pt-BR</dc:language><dc:identifier>urn:isbn:9781234567890</dc:identifier><meta id="s" property="belongs-to-collection">Coleção</meta><meta refines="#outro" property="group-position">99</meta><meta refines="#s" property="group-position">2.5</meta></metadata></package>');
   assert.deepEqual([epub.title, epub.author, epub.language, epub.isbn, epub.series, epub.issue], ['Contos', 'Autora', 'pt-BR', '9781234567890', 'Coleção', '2.5']);
   assert.equal(epubMetadata('<meta content="Série" name="calibre:series"/><meta name="calibre:series_index" content="2"/>').issue, '2');
+  assert.equal(comicMetadata('<Year>2024</Year><Month>3</Month><Day>9</Day>').date, '2024-03-09');
+  assert.equal(epubMetadata('<dc:date>2025-02-12T23:30</dc:date>').date, '2025-02-12');
+  const pdf = pdfEditorial('5 0 obj\n<< /Title (Parte \\(II\\)) /Author <FEFF004A006F00E3006F> /CreationDate (D:20250110123000) >>\nendobj',
+    'trailer << /Info 5 0 R >>\n%%EOF');
+  assert.deepEqual([pdf.title, pdf.author, pdf.date], ['Parte (II)', 'João', '2025-01-10']);
+  assert.equal(pdfEditorial('<x:xmpmeta><dc:title><rdf:Alt><rdf:li>Uma obra</rdf:li></rdf:Alt></dc:title></x:xmpmeta>', '').title, 'Uma obra');
+});
+
+test('consulta bibliográfica usa cache offline e aplica somente campos selecionados', async () => {
+  const storage = memoryStorage();
+  const { searchPublicCatalog, catalogReference, selectCatalogFields } = load('publicBibliography.ts', {
+    '@react-native-async-storage/async-storage': storage,
+  });
+  const original = global.fetch;
+  const hits = [];
+  global.fetch = async (uri) => {
+    hits.push(new URL(uri));
+    return { ok: true, status: 200, json: async () => ({ docs: [
+      { key: '/works/OL1W', title: 'Obra Pública', author_name: ['Nome de autora'], publisher: ['Outra editora'], cover_i: 41, first_publish_year: 2022 },
+      { key: 'https://other.invalid', title: 'Entrada inválida' },
+    ] }) };
+  };
+  try {
+    const signal = new AbortController().signal;
+    const [result] = await searchPublicCatalog('Obra Pública', signal);
+    assert.equal(hits[0].origin, 'https://openlibrary.org');
+    assert.equal(hits[0].searchParams.get('title'), 'Obra Pública');
+    assert.equal(result.cover, 'https://covers.openlibrary.org/b/id/41-M.jpg?default=false');
+    global.fetch = async () => { throw new Error('offline'); };
+    assert.deepEqual(await searchPublicCatalog('Obra Pública', signal), [result]);
+    assert.equal(hits.length, 1);
+    assert.equal(catalogReference('https://other.invalid'), undefined);
+    const chosen = selectCatalogFields({ title: 'Título próprio', publisher: 'Editora própria', year: '1990', date: '1990-03-01' },
+      result, new Set(['author', 'year']));
+    assert.deepEqual(chosen, { title: 'Título próprio', publisher: 'Editora própria', year: '2022', date: '2022',
+      author: 'Nome de autora', reference: '/works/OL1W' });
+  } finally { global.fetch = original; }
 });
 
 test('grava organização por conta, preserva múltiplos volumes e não altera checkpoints legados', async () => {

@@ -14,6 +14,8 @@ const PROGRESS_PREFIX = 'librio:reader-progress:';
 const libraryFolder = () => new Directory(Paths.document, 'librio-local-files');
 const coversFolder = () => new Directory(Paths.document, 'librio-local-covers');
 let pendingWrite = Promise.resolve();
+const editorialRevision = 2;
+const editorialJobs = new Map<string, Promise<boolean>>();
 
 export const localTitle = (name: string) => name.replace(/\.[^.]+$/, '');
 export const localCategory = (book: LocalBook) => book.category ?? folderDetails(book.sourceUri ?? book.uri)?.category ?? localTitle(book.name);
@@ -99,6 +101,24 @@ export function getLocalFile(book: LocalBook) {
   if (book.copyRemoved || !book.uri.startsWith('file://') || !book.uri.includes('/librio-local-files/')) return null;
   try { return privateFile(libraryFolder(), decodeURIComponent(book.uri.split('/').pop() ?? '')); }
   catch { return null; }
+}
+
+export async function refreshLocalEditorial(book: LocalBook) {
+  if (book.metadataRevision === editorialRevision) return false;
+  const existing = editorialJobs.get(book.uri);
+  if (existing) return existing;
+  const file = getLocalFile(book);
+  if (!file) return false;
+  const job = extractEditorial(file, book.format).then((metadata) => updateIndex((books) => {
+    const saved = books.find((item) => item.uri === book.uri && !item.removed);
+    if (!saved || saved.metadataRevision === editorialRevision) return false;
+    saved.metadata = { ...saved.metadata, ...Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined)) };
+    saved.metadataRevision = editorialRevision;
+    return true;
+  }));
+  editorialJobs.set(book.uri, job);
+  try { return await job; }
+  finally { editorialJobs.delete(book.uri); }
 }
 
 export function getCustomCover(book: LocalBook) {
@@ -300,7 +320,11 @@ async function importSources(sources: Source[], unavailable = 0, inspect = false
             title: previous?.title ?? source.title, author: previous?.author ?? source.author,
           };
           if (!previous && !source.cloud) book.catalogId = newLibraryId();
-          if (inspect && !book.metadata) book.metadata = await extractEditorial(target, format);
+          if (inspect && book.metadataRevision !== editorialRevision) {
+            const metadata = await extractEditorial(target, format);
+            book.metadata = { ...book.metadata, ...Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined)) };
+            book.metadataRevision = editorialRevision;
+          }
           if (previous) {
             const oldFile = getLocalFile(previous);
             if (oldFile) replaced.push(oldFile);

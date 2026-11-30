@@ -19,6 +19,9 @@ export function seriesEvidence(candidate: Candidate): Evidence | undefined {
   const pleasant = filename.replaceAll('_', ' ');
   const parsed = pleasant.match(numbered) ?? candidate.title.match(numbered) ?? pleasant.match(special);
   const bare = pleasant.match(/^(\d+(?:[.,]\d+)?)(?:\s+[-–—]\s+.+)?$/);
+  if (metadata?.series && parsed?.[1] && editorialSearch(metadata.series) !== editorialSearch(parsed[1])) return;
+  if (!metadata?.series && !parsed && bare && metadata?.title && editorialSearch(metadata.title) !== editorialSearch(pleasant)
+    && !editorialSearch(metadata.title).startsWith(editorialSearch(candidate.folder ?? '') + ' ')) return;
   const name = metadata?.series?.trim() || parsed?.[1].trim().replace(/[\s._-]+$/, '') || (bare && candidate.folder?.trim());
   const issue = metadata?.issue?.trim() || parsed?.[2] || bare?.[1];
   if (!name || !issue || (!sequenceNumber.test(issue) && !special.test('série ' + issue))) return;
@@ -56,8 +59,14 @@ export function suggestSeries(candidates: Candidate[], groups: Collection[], imp
   const result: SeriesSuggestion[] = [];
   for (const [signature, items] of byKey) {
     if (imported && !items.some(({ work }) => imported.has(work))) continue;
-    const matches = series.filter((group) => group.signature === signature ||
-      (!group.signature && group.members.some(({ work }) => evidenceById.get(work)?.signature === signature)));
+    const matches = series.filter((group) => {
+      if (group.signature && group.signature !== signature) return false;
+      const known = group.members.flatMap(({ work }) => {
+        const evidence = evidenceById.get(work);
+        return evidence ? [evidence.signature] : [];
+      });
+      return known.length > 0 && known.every((key) => key === signature);
+    });
     if (matches.length > 1) continue;
     const existing = matches[0];
     const issueNumbers = new Set((existing?.members ?? []).flatMap(({ work, issue }) => {

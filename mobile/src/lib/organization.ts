@@ -5,6 +5,7 @@ export type Editorial = {
   title?: string; author?: string; publisher?: string; year?: string; description?: string;
   language?: string; isbn?: string; identifier?: string; series?: string; issue?: string; run?: string;
   illustrator?: string; cover?: string; banner?: string; category?: string;
+  date?: string; reference?: string;
 };
 export type Member = { work: string; issue?: string };
 export type Collection = Editorial & { id: string; kind: 'series' | 'volume'; title: string; members: Member[]; signature?: string };

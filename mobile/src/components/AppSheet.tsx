@@ -1,12 +1,12 @@
-import { createContext, useCallback, useContext, useState, type PropsWithChildren } from 'react';
+import { createContext, useCallback, useContext, useState, type PropsWithChildren, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FormScrollView } from './FormScrollView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 import { LibraryButton, LibraryIconButton, libraryMetrics, libraryType, useLibraryTheme } from '../design/libraryTheme';
 
-export function AppSheet({ title, visible, onClose, onShow, children }: PropsWithChildren<{
-  title: string; visible: boolean; onClose: () => void; onShow?: () => void;
+export function AppSheet({ title, visible, onClose, onShow, footer, children }: PropsWithChildren<{
+  title: string; visible: boolean; onClose: () => void; onShow?: () => void; footer?: ReactNode;
 }>) {
   const { colors } = useLibraryTheme();
   const { width, height } = useWindowDimensions();
@@ -29,6 +29,7 @@ export function AppSheet({ title, visible, onClose, onShow, children }: PropsWit
             <LibraryIconButton label="Fechar" icon="x" onPress={onClose} />
           </View>
           <FormScrollView style={s.scroll} contentContainerStyle={s.content}>{children}</FormScrollView>
+          {footer && <View style={{ paddingHorizontal: 16, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>{footer}</View>}
         </View>
       </KeyboardAvoidingView>
     </Modal>

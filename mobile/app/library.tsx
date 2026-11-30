@@ -29,9 +29,10 @@ import { getShelfUserId } from '../src/lib/supabase';
 import { defaultLibraryFilters, filterLibrary, hasCloudLink, hasReadingPosition, latestCheckpoint, readingStatus,
   type LibraryEntry, type LibraryFilters, type ReadingFilter } from '../src/lib/libraryEntries';
 import { AppSheet } from '../src/components/AppSheet';
+import { SegmentControl } from '../src/components/SegmentControl';
 import { CollectionForm, SuggestionReview } from '../src/components/EditorialForms';
 import { editionLookup, entryIdentity, exactCopies, loadEditorialShelf, makeEditorialEntry, readingTarget, type EditorialEntry } from '../src/lib/editorialShelf';
-import { aggregateProgress, changeOrganization, emptyOrganization, newLibraryId, readOrganization, saveCollection, type Collection } from '../src/lib/organization';
+import { aggregateProgress, changeOrganization, emptyOrganization, newLibraryId, readOrganization, saveCollection, type Collection, type Editorial } from '../src/lib/organization';
 import { compareIssues, editorialSearch, suggestSeries, type SeriesSuggestion } from '../src/lib/seriesSuggestions';
 import { readVolumeCatalog, refreshVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
 
@@ -73,6 +74,7 @@ export default function Library() {
   const legacyVolumes = useMemo(() => volumeState && volumeState.owner === userId ? volumeState.data : [], [userId, volumeState]);
   const [grouped, setGrouped] = useState(true);
   const [newSeries, setNewSeries] = useState<Collection>();
+  const [organizing, setOrganizing] = useState(false);
   const [review, setReview] = useState<{ entries: EditorialEntry[]; suggestions: SeriesSuggestion[]; imported?: ReadonlySet<string> }>();
   const [importing, setImporting] = useState<{ message: string; controller: AbortController }>();
   const [busy, setBusy] = useState(false);
@@ -257,24 +259,33 @@ export default function Library() {
     const { entries, organization } = await loadEditorialShelf(account, false);
     const candidates = entries.map((entry) => ({ id: entry.key, title: entry.title, filename: entry.local?.name,
       folder: entry.local?.folder && entry.local.category, format: entry.format, metadata: entry.editorial }));
-    const suggestions = suggestSeries(candidates, organization.groups, added);
+    const index = editionLookup(entries);
+    const groups = organization.groups.map((group) => ({
+      ...group, members: group.members.map((member) => ({ ...member, work: index.get(member.work)?.key ?? member.work })),
+    }));
+    const suggestions = suggestSeries(candidates, groups, added);
     if (suggestions.length || reviewBatch) setReview({ suggestions, entries, imported: added });
     else if (!added) notify('Nenhuma série sugerida', 'Você pode criar uma série e ordenar as edições manualmente.');
     return suggestions.length > 0 || reviewBatch;
   }
 
-  async function confirmSuggestions(drafts: SeriesSuggestion[], category: string) {
+  async function confirmSuggestions(drafts: SeriesSuggestion[], category: string, enriched: Record<string, Editorial>) {
     const updated = await changeOrganization(userId, (data) => {
       if (category) for (const id of review?.imported ?? []) data.edits[id] = { ...data.edits[id], category };
-      drafts.forEach((draft) => {
-      const previous = data.groups.find(({ id }) => id === draft.id);
-      const members = [...(previous?.members ?? []), ...draft.members];
-      if (previous && members.every(({ issue }) => issue && /^\d+(?:[.,]\d+)?$/.test(issue)) &&
-          previous.members.every((member, index) => index === 0 || compareIssues(previous.members[index - 1].issue!, member.issue!) <= 0)) {
-        members.sort((a, b) => compareIssues(a.issue!, b.issue!));
+      for (const [id, fields] of Object.entries(enriched)) {
+        if (review?.imported?.has(id)) data.edits[id] = { ...data.edits[id], ...fields };
       }
-      saveCollection(data, { ...previous, id: previous?.id ?? newLibraryId(), kind: 'series', title: draft.title.trim(),
-        signature: draft.signature, members });
+      const index = editionLookup(review?.entries ?? []);
+      drafts.forEach((draft) => {
+        const previous = data.groups.find(({ id }) => id === draft.id);
+        const members = [...(previous?.members ?? []), ...draft.members]
+          .map((member) => ({ ...member, work: index.get(member.work)?.key ?? member.work }));
+        if (previous && members.every(({ issue }) => issue && /^\d+(?:[.,]\d+)?$/.test(issue)) &&
+            previous.members.every((member, index) => index === 0 || compareIssues(previous.members[index - 1].issue!, member.issue!) <= 0)) {
+          members.sort((a, b) => compareIssues(a.issue!, b.issue!));
+        }
+        saveCollection(data, { ...previous, id: previous?.id ?? newLibraryId(), kind: 'series', title: draft.title.trim(),
+          signature: draft.signature, members });
       });
     });
     setOrganization({ owner: userId, data: updated });
@@ -518,10 +529,11 @@ export default function Library() {
                     }
                   }}>
                   {resume.map((entry) => <ReadingCard key={entry.key} book={entry} percent={entry.checkpoint.percent}
-                    context={entry.checkpoint.context?.kind === 'category' ? entry.checkpoint.context.id :
-                      (entry.checkpoint.context && organization.groups.find(({ id }) => id === entry.checkpoint.context?.id)?.title) ??
-                      volumes.find(({ id }) => id === (entry.checkpoint.context?.id ?? 'remote-volume:' + entry.checkpoint.volumeId))?.title ??
-                      memberships.get(entry.key)?.group.title}
+                    context={entry.checkpoint.context?.kind === 'category'
+                      ? (entry.checkpoint.context.id === entry.category ? entry.category : undefined)
+                      : [...organization.groups, ...volumes].find((group) =>
+                        group.id === (entry.checkpoint.context?.id ?? 'remote-volume:' + entry.checkpoint.volumeId) &&
+                        group.members.some(({ work }) => lookup.get(work)?.key === entry.key))?.title ?? memberships.get(entry.key)?.group.title}
                     width={resumeWidth} read={() => read(entry, true)} dismiss={() => void removeResume(entry)} />)}
                 </ScrollView>
               </View>
@@ -550,30 +562,24 @@ export default function Library() {
               <View style={s.sectionRow}>
                 <Text accessibilityRole="header" style={[s.flex, libraryType.section, { color: colors.text }]}>Meu acervo</Text>
                 <LibraryButton label="Adicionar obra" icon="plus" disabled={busy} onPress={() => setSheet({ kind: 'add' })} />
+                {entries.length > 0 && <LibraryIconButton icon="ellipsis" label="Organizar acervo" onPress={() => setOrganizing(true)} />}
               </View>
-              <View style={[s.search, isTablet && s.wideSearch, { backgroundColor: colors.surface, borderColor: colors.controlBorder }]}>
-                <Lucide name="search" color={colors.muted} size={17} accessible={false} />
-                <TextInput accessibilityLabel="Buscar na estante" placeholder="Buscar obra, edição, volume ou autor"
-                  placeholderTextColor={colors.muted} selectionColor={colors.accent} underlineColorAndroid="transparent"
-                  style={[s.input, { color: colors.text }]} value={query} onChangeText={setQuery} returnKeyType="search" />
-                {!!query && <LibraryIconButton icon="x" label="Limpar busca" onPress={() => setQuery('')} />}
-                <LibraryIconButton icon="sliders-horizontal" label={advanced ? 'Filtros avançados, ativos' : 'Filtros avançados'}
-                  color={advanced ? colors.accent : colors.secondary} onPress={() => setSheet({ kind: 'filters' })} />
+              <View style={s.controls}>
+                <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <Lucide name="search" color={colors.muted} size={17} accessible={false} />
+                  <TextInput accessibilityLabel="Buscar no acervo" placeholder="Buscar no acervo"
+                    placeholderTextColor={colors.muted} selectionColor={colors.accent} underlineColorAndroid="transparent"
+                    style={[s.input, { color: colors.text }]} value={query} onChangeText={setQuery} returnKeyType="search" />
+                  {!!query && <LibraryIconButton icon="x" label="Limpar busca" onPress={() => setQuery('')} />}
+                </View>
+                <LibraryButton icon="sliders-horizontal" label={advanced ? 'Filtros ativos' : 'Filtrar e ordenar'}
+                  variant="secondary" onPress={() => setSheet({ kind: 'filters' })} />
               </View>
-              <View style={s.tabs}>
-                <LibraryButton label="Agrupado" variant={grouped ? 'secondary' : 'quiet'} onPress={() => setGrouped(true)} />
-                <LibraryButton label="Arquivos individuais" variant={grouped ? 'quiet' : 'secondary'} onPress={() => setGrouped(false)} />
-                {entries.length > 0 && <LibraryIconButton icon="library-big" label="Criar série" onPress={() => setNewSeries({ id: newLibraryId(), title: '', kind: 'series', members: [] })} />}
-                {entries.length > 1 && <LibraryIconButton icon="list-filter" label="Detectar séries" onPress={() => void reviewMatches(userId).catch(() => notify('Não foi possível verificar séries', 'Tente novamente.'))} />}
-              </View>
-              <View accessibilityRole="tablist" accessibilityLabel="Estado da leitura" style={s.tabs}>
-                {readingFilters.map(({ value, label }) => {
-                  const selected = reading === value;
-                  return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected }}
-                    onPress={() => setReading(value)} style={[s.tab, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
-                    <Text style={[libraryType.caption, { color: selected ? colors.accent : colors.secondary }]}>{label}</Text>
-                  </Pressable>;
-                })}
+              <View style={s.controls}>
+                <SegmentControl label="Visualização do acervo" value={grouped ? 'grouped' : 'files'}
+                  options={[{ value: 'grouped', label: 'Agrupado' }, { value: 'files', label: 'Arquivos' }]}
+                  onChange={(view) => setGrouped(view === 'grouped')} stretch />
+                <SegmentControl label="Estado da leitura" value={reading} options={readingFilters} onChange={setReading} stretch />
               </View>
               {advanced && <View style={s.activeFilters}>
                 <Text style={[libraryType.caption, { color: colors.muted }]}>{filters.category || 'Filtros avançados aplicados'}</Text>
@@ -629,6 +635,14 @@ export default function Library() {
         <LibraryButton label="Interromper importação" variant="secondary" onPress={() => importing.controller.abort()} />
       </AppSheet>}
       {review && <SuggestionReview {...review} close={() => setReview(undefined)} save={confirmSuggestions} />}
+      {organizing && <AppSheet title="Organizar acervo" visible onClose={() => setOrganizing(false)}>
+        <LibraryButton label="Criar série" icon="plus" variant="secondary" onPress={() => {
+          setOrganizing(false); setNewSeries({ id: newLibraryId(), title: '', kind: 'series', members: [] });
+        }} />
+        <LibraryButton label="Detectar séries" icon="search" disabled={entries.length < 2} variant="quiet" onPress={() => {
+          setOrganizing(false); void reviewMatches(userId).catch(() => notify('Não foi possível verificar séries', 'Tente novamente.'));
+        }} />
+      </AppSheet>}
       {newSeries && <CollectionForm group={newSeries} entries={entries} close={() => setNewSeries(undefined)}
         save={(group) => changeOrganization(userId, (data) => saveCollection(data, group))
           .then((data) => setOrganization({ owner: userId, data }))} />}
@@ -652,12 +666,10 @@ const s = StyleSheet.create({
   group: { gap: 9 },
   rail: { gap: 10 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tab: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 8 },
+  controls: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 },
   activeFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   clearFilters: { minHeight: 44, justifyContent: 'center' },
-  search: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
-  wideSearch: { width: '100%', maxWidth: 540, alignSelf: 'flex-start' },
+  search: { flex: 1, minWidth: 148, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
   grid: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
   empty: { alignItems: 'center', gap: 8, padding: 22, borderRadius: 12 },

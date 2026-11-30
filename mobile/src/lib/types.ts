@@ -11,6 +11,7 @@ export type LocalBook = {
   uri: string;
   catalogId?: string;
   metadata?: Editorial;
+  metadataRevision?: number;
   name: string;
   size: number;
   format: ReadingFormat;

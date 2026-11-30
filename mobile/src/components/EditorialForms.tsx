@@ -1,22 +1,33 @@
 import { useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Lucide } from '@react-native-vector-icons/lucide';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
-import { LibraryButton, LibraryIconButton, libraryType, useLibraryTheme } from '../design/libraryTheme';
+import { LibraryButton, LibraryIconButton, libraryGradients, libraryInk, libraryType, useLibraryTheme } from '../design/libraryTheme';
 import { newLibraryId, type Collection, type Editorial, type Member } from '../lib/organization';
 import { editorialSearch, type SeriesSuggestion } from '../lib/seriesSuggestions';
 import { editionLookup, type EditorialEntry } from '../lib/editorialShelf';
 import { AppSheet, useFeedback } from './AppSheet';
 import { FormField } from './AccountForm';
+import { SegmentControl } from './SegmentControl';
+import { BibliographyPicker } from './BibliographyPicker';
 
-export function CollectionForm({ group, entries, close, save, selected }: {
-  group: Collection; entries: EditorialEntry[]; close: () => void; save: (data: Collection) => Promise<unknown>; selected?: readonly string[];
+const sections = [
+  { value: 'info', label: 'Informações' }, { value: 'art', label: 'Aparência' }, { value: 'works', label: 'Obras' },
+  { value: 'lookup', label: 'Buscar metadados' },
+] as const;
+
+export function CollectionForm({ group, entries, close, save }: {
+  group: Collection; entries: EditorialEntry[]; close: () => void; save: (data: Collection) => Promise<unknown>;
 }) {
   const indexed = useMemo(() => editionLookup(entries), [entries]);
   const [draft, setDraft] = useState<Collection>(() => ({
-    ...group, members: (selected ? selected.map((work): Member => ({ work })) : group.members)
-      .map((member) => ({ ...member, work: indexed.get(member.work)?.key ?? member.work })),
+    ...group, members: [...new Map(group.members.map((member) => {
+      const work = indexed.get(member.work)?.key ?? member.work;
+      return [work, { ...member, work }];
+    })).values()],
   }));
+  const [section, setSection] = useState<(typeof sections)[number]['value']>('info');
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,35 +48,95 @@ export function CollectionForm({ group, entries, close, save, selected }: {
     finally { setBusy(false); }
   }
 
-  return <AppSheet title={group.kind === 'series' ? 'Organizar série' : 'Editar volume'} visible onClose={() => { if (!busy) close(); }}>
-    <MetadataFields data={draft} change={(fields) => setDraft({ ...draft, ...fields })} />
-    {draft.members.map(({ work, issue }, index) => {
-      const title = indexed.get(work)?.title ?? 'Obra indisponível';
-      return <View key={work} style={[s.member, { borderColor: colors.border }]}>
-        <Text style={[s.fill, libraryType.body, { color: colors.text }]}>{index + 1}. {title}</Text>
-        {draft.kind === 'series' && <View style={s.issue}><FormField label="Edição" value={issue ?? ''} onChangeText={(issue) => {
-          setDraft({ ...draft, members: draft.members.map((member) => member.work === work ? { work, issue } : member) });
-        }} /></View>}
-        <LibraryIconButton label={`Subir ${title}`} icon="arrow-up" disabled={index === 0} onPress={() => move(index, -1)} />
-        <LibraryIconButton label={`Descer ${title}`} icon="arrow-down" disabled={index === draft.members.length - 1} onPress={() => move(index, 1)} />
-        <LibraryIconButton label={`Desvincular ${title}`} icon="x" onPress={() => setDraft({ ...draft, members: draft.members.filter((member) => member.work !== work) })} />
-      </View>;
-    })}
-    <FormField label="Buscar obras para adicionar" value={query} onChangeText={setQuery} />
-    {available.slice(0, 25).map((entry) => <LibraryButton key={entry.key} label={entry.title} icon="plus" variant="secondary"
-      onPress={() => setDraft({ ...draft, members: [...draft.members, { work: entry.key, issue: entry.editorial.issue }] })} />)}
-    {available.length > 25 && <Text style={[libraryType.caption, { color: colors.secondary }]}>Refine a busca para encontrar outras obras.</Text>}
-    {!!feedback && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{feedback}</Text>}
-    <LibraryButton label="Salvar" icon="check" disabled={!draft.title.trim() || busy} onPress={() => void apply()} />
+  return <AppSheet title={group.kind === 'series' ? 'Editar série' : 'Editar volume'} visible onClose={() => { if (!busy) close(); }}
+    footer={<View style={s.section}>
+      {!!feedback && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{feedback}</Text>}
+      <LibraryButton label="Salvar" icon="check" disabled={!draft.title.trim() || busy} onPress={() => void apply()} />
+    </View>}>
+    <SegmentControl label="Seções da edição" value={section} options={group.kind === 'series' ? sections : sections.slice(0, 3)} onChange={setSection} stretch />
+    {section === 'info' && <MetadataFields data={draft} change={(fields) => setDraft({ ...draft, ...fields })} />}
+    {section === 'art' && <ArtworkFields data={draft} change={(fields) => setDraft({ ...draft, ...fields })} />}
+    {section === 'lookup' && <BibliographyPicker current={draft} apply={(found) => { setDraft({ ...draft, ...found }); setSection('info'); }} />}
+    {section === 'works' && <>
+      {draft.members.map(({ work, issue }, index) => {
+        const entry = indexed.get(work);
+        const title = entry?.title ?? 'Obra indisponível';
+        return <View key={work} style={[s.editionRow, { borderColor: colors.border }]}>
+          <View style={s.member}>
+            <EditorialImage uri={entry?.cover} size="small" />
+            <View style={s.fill}>
+              <Text style={[libraryType.body, { color: colors.text }]}>{title}</Text>
+              <Text style={[libraryType.caption, { color: colors.muted }]}>{index + 1} na ordem de leitura</Text>
+            </View>
+            <LibraryIconButton label={`Subir ${title}`} icon="arrow-up" disabled={index === 0} onPress={() => move(index, -1)} />
+            <LibraryIconButton label={`Descer ${title}`} icon="arrow-down" disabled={index === draft.members.length - 1} onPress={() => move(index, 1)} />
+            <LibraryIconButton label={`Desvincular ${title}`} icon="x" onPress={() => setDraft({ ...draft, members: draft.members.filter((member) => member.work !== work) })} />
+          </View>
+          {draft.kind === 'series' && <FormField label={`Número da edição de ${title}`} value={issue ?? ''} onChangeText={(issue) => {
+            setDraft({ ...draft, members: draft.members.map((member) => member.work === work ? { work, issue } : member) });
+          }} />}
+        </View>;
+      })}
+      <FormField label="Buscar obras para adicionar" value={query} onChangeText={setQuery} />
+      {available.slice(0, 16).map((entry) => <Pressable key={entry.key} accessibilityRole="button" accessibilityLabel={`Adicionar ${entry.title}`}
+        style={[s.pick, { borderColor: colors.border }]} onPress={() => {
+          setDraft({ ...draft, members: [...draft.members, { work: entry.key, issue: entry.editorial.issue }] });
+        }}>
+        <EditorialImage uri={entry.cover} size="small" />
+        <View style={s.fill}>
+          <Text numberOfLines={2} style={[libraryType.body, { color: colors.text }]}>{entry.title}</Text>
+          {!!entry.detail && <Text numberOfLines={1} style={[libraryType.caption, { color: colors.secondary }]}>{entry.detail}</Text>}
+        </View>
+        <Lucide name="plus" size={18} color={colors.accent} />
+      </Pressable>)}
+      {available.length > 16 && <Text style={[libraryType.caption, { color: colors.secondary }]}>Refine a busca para encontrar outras obras.</Text>}
+    </>}
   </AppSheet>;
 }
 
-export function MetadataFields({ data, change }: { data: Editorial; change: (data: Editorial) => void }) {
+export function WorkEditor({ initial, close, save }: {
+  initial: Editorial; close: () => void; save: (patch: Editorial) => Promise<unknown>;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [section, setSection] = useState<'info' | 'art' | 'lookup'>('info');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { colors } = useLibraryTheme();
+  async function submit() {
+    if (busy || !draft.title?.trim()) return;
+    setBusy(true);
+    try {
+      const keys = Object.keys(draft) as (keyof Editorial)[];
+      await save(Object.fromEntries(keys.filter((key) => draft[key] !== initial[key]).map((key) => [key, draft[key]])));
+      close();
+    } catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
+  return <AppSheet title="Editar metadados" visible onClose={() => { if (!busy) close(); }} footer={<View style={s.section}>
+    {failed && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>Não foi possível salvar os metadados.</Text>}
+    <LibraryButton label="Salvar" icon="check" disabled={busy || !draft.title?.trim()} onPress={() => void submit()} />
+  </View>}>
+    <SegmentControl label="Seções da edição" value={section} options={[sections[0], sections[1], sections[3]]} onChange={setSection} stretch />
+    {section === 'info' && <>
+      <MetadataFields data={draft} change={setDraft} />
+      <FormField label="Categoria" value={draft.category ?? ''} maxLength={100} onChangeText={(category) => setDraft({ ...draft, category })} />
+    </>}
+    {section === 'art' && <ArtworkFields data={draft} change={setDraft} />}
+    {section === 'lookup' && <BibliographyPicker current={draft} apply={(found) => { setDraft(found); setSection('info'); }} />}
+  </AppSheet>;
+}
+
+function MetadataFields({ data, change }: { data: Editorial; change: (data: Editorial) => void }) {
+  const fields = [['title', 'Título', 200], ['author', 'Autoria', 160], ['publisher', 'Editora', 160],
+    ['date', 'Data de publicação', 10], ['description', 'Descrição', 4000]] as const;
+  return <>{fields.map(([field, label, maxLength]) => <FormField key={field} label={label} maxLength={maxLength}
+    multiline={field === 'description'} value={data[field] ?? (field === 'date' ? data.year : undefined) ?? ''}
+    onChangeText={(value) => change(field === 'date' ? { ...data, date: value, year: value.match(/^\d{4}/)?.[0] ?? '' } : { ...data, [field]: value })} />)}</>;
+}
+
+function ArtworkFields({ data, change }: { data: Editorial; change: (data: Editorial) => void }) {
   const notify = useFeedback();
   const [busy, setBusy] = useState(false);
-  const fields = [
-    ['title', 'Título'], ['author', 'Autoria'], ['publisher', 'Editora'], ['year', 'Ano'], ['description', 'Descrição'],
-  ] as const;
   async function artwork(field: 'cover' | 'banner') {
     if (busy) return;
     setBusy(true);
@@ -87,8 +158,8 @@ export function MetadataFields({ data, change }: { data: Editorial; change: (dat
     } finally { setBusy(false); }
   }
   return <>
-    {fields.map(([field, label]) => <FormField key={field} label={label} value={data[field] ?? ''}
-      onChangeText={(text) => change({ ...data, [field]: text })} />)}
+    <EditorialImage uri={data.cover} size="hero" />
+    {!!data.banner && <EditorialImage banner uri={data.banner} />}
     <View style={s.actions}>
       <LibraryButton label="Escolher capa" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('cover')} />
       <LibraryButton label="Escolher banner" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('banner')} />
@@ -101,19 +172,22 @@ export function MetadataFields({ data, change }: { data: Editorial; change: (dat
 export function SuggestionReview({ suggestions, entries, imported, close, save }: {
   suggestions: SeriesSuggestion[]; entries: EditorialEntry[]; close: () => void;
   imported?: ReadonlySet<string>;
-  save: (drafts: SeriesSuggestion[], category: string) => Promise<void>;
+  save: (drafts: SeriesSuggestion[], category: string, enriched: Record<string, Editorial>) => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState(suggestions);
   const [moving, setMoving] = useState<Member>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [category, setCategory] = useState('');
+  const [browsing, setBrowsing] = useState(false);
+  const [enriching, setEnriching] = useState<EditorialEntry>();
+  const [overrides, setOverrides] = useState<Record<string, Editorial>>({});
   const { colors } = useLibraryTheme();
   const lookup = new Map(entries.map((entry) => [entry.key, entry]));
   function change(index: number, group: SeriesSuggestion) { setDrafts((current) => current.map((entry, at) => at === index ? group : entry)); }
   async function confirm(grouped: boolean) {
     setBusy(true);
-    try { await save(grouped ? drafts.filter((group) => group.title.trim() && group.members.length >= (group.id ? 1 : 2)) : [], category.trim()); close(); }
+    try { await save(grouped ? drafts.filter((group) => group.title.trim() && group.members.length >= (group.id ? 1 : 2)) : [], category.trim(), overrides); close(); }
     catch { setError(true); }
     finally { setBusy(false); }
   }
@@ -158,16 +232,38 @@ export function SuggestionReview({ suggestions, entries, imported, close, save }
       {standalone.length > 24 && <Text style={[libraryType.caption, { color: colors.secondary }]}>{standalone.length - 24} outras obras na estante</Text>}
     </View>}
     {imported && <FormField label="Categoria para os arquivos importados (opcional)" maxLength={100} value={category} onChangeText={setCategory} />}
+    {imported && !browsing && <LibraryButton label="Buscar metadados de uma obra" icon="search" variant="quiet" onPress={() => setBrowsing(true)} />}
+    {browsing && !enriching && entries.filter((entry) => imported?.has(entry.key)).slice(0, 16).map((entry) =>
+      <Pressable key={entry.key} accessibilityRole="button" accessibilityLabel={entry.title} onPress={() => setEnriching(entry)}
+        style={[s.pick, { borderColor: colors.border }]}>
+        <EditorialImage uri={entry.cover} size="small" />
+        <Text numberOfLines={2} style={[s.fill, libraryType.body, { color: colors.text }]}>{entry.title}</Text>
+        <Lucide name="search" size={18} color={colors.accent} />
+      </Pressable>)}
+    {enriching && <BibliographyPicker current={{ ...enriching.editorial, ...overrides[enriching.key] }} apply={(found) => {
+      const changes = Object.fromEntries(Object.entries(found).filter(([key, value]) => value !== enriching.editorial[key as keyof Editorial]));
+      setOverrides({ ...overrides, [enriching.key]: changes }); setEnriching(undefined); setBrowsing(false);
+    }} />}
+    {browsing && <LibraryButton label="Voltar à revisão" variant="quiet" onPress={() => { setEnriching(undefined); setBrowsing(false); }} />}
+    {!!Object.keys(overrides).length && <Text style={[libraryType.caption, { color: colors.secondary }]}>
+      {Object.keys(overrides).length} {Object.keys(overrides).length === 1 ? 'obra com dados selecionados' : 'obras com dados selecionados'}
+    </Text>}
     {error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>Não foi possível salvar as séries.</Text>}
     <LibraryButton label="Confirmar organização" icon="check" disabled={busy} onPress={() => void confirm(true)} />
     {!!suggestions.length && <LibraryButton label="Manter obras independentes" variant="quiet" disabled={busy} onPress={() => void confirm(false)} />}
   </AppSheet>;
 }
 
-export function EditorialImage({ uri, banner = false }: { uri?: string; banner?: boolean }) {
-  const { colors } = useLibraryTheme();
-  return uri ? <Image source={{ uri }} resizeMode="cover" style={banner ? s.banner : s.cover} /> :
-    <View style={[s.cover, { backgroundColor: colors.accentSoft }]} />;
+export function EditorialImage({ uri, banner = false, size = 'row' }: {
+  uri?: string; banner?: boolean; size?: 'small' | 'row' | 'hero' | 'hero-wide' | 'grid';
+}) {
+  const [failed, setFailed] = useState<string>();
+  const frame = [s.cover, size === 'small' && s.small, size === 'hero' && s.heroCover, size === 'hero-wide' && s.heroWideCover,
+    size === 'grid' && s.gridCover, banner && s.banner];
+  return <View style={frame}>
+    {uri && failed !== uri ? <Image source={{ uri }} resizeMode="cover" style={StyleSheet.absoluteFill} onError={() => setFailed(uri)} /> :
+      <Lucide name="book-open" color={libraryInk.yellow} size={size === 'small' ? 14 : 25} />}
+  </View>;
 }
 
 const s = StyleSheet.create({
@@ -175,7 +271,13 @@ const s = StyleSheet.create({
   section: { gap: 7 },
   member: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, minHeight: 46, alignItems: 'center' },
   fill: { flex: 1, minWidth: 100 },
-  issue: { width: 90 },
-  cover: { width: 52, aspectRatio: 2 / 3, borderRadius: 5 },
+  pick: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5, borderBottomWidth: StyleSheet.hairlineWidth },
+  editionRow: { gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 4 },
+  cover: { width: 52, aspectRatio: 2 / 3, borderRadius: 5, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: libraryInk.hero, backgroundImage: libraryGradients.cover },
+  small: { width: 33 },
+  heroCover: { width: 104, borderRadius: 8 },
+  heroWideCover: { width: 136, borderRadius: 8 },
+  gridCover: { width: '100%' },
   banner: { width: '100%', height: 160, borderRadius: 12 },
 });

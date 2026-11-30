@@ -5,11 +5,12 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const exported = path.resolve(process.argv[2] ?? 'mobile/dist');
-const mime = { '.js': 'application/javascript', '.html': 'text/html', '.json': 'application/json', '.css': 'text/css' };
+const mime = { '.js': 'application/javascript', '.html': 'text/html', '.json': 'application/json', '.css': 'text/css', '.jpg': 'image/jpeg' };
 const server = createServer((request, response) => {
   const candidate = path.resolve(exported, '.' + decodeURIComponent(new URL(request.url, 'http://127.0.0.1').pathname));
   const inside = candidate.startsWith(exported + path.sep);
-  const target = inside && existsSync(candidate) && statSync(candidate).isFile() ? candidate : path.join(exported, 'index.html');
+  const target = request.url === '/editorial-fixture.jpg' ? path.join(__dirname, '../assets/bleach_wallpaper.jpg')
+    : inside && existsSync(candidate) && statSync(candidate).isFile() ? candidate : path.join(exported, 'index.html');
   response.setHeader('Content-Type', mime[path.extname(target)] ?? 'application/octet-stream');
   createReadStream(target).pipe(response);
 });
@@ -31,7 +32,7 @@ async function run() {
       })),
       ['librio:reader-progress:' + sourceUri('01')]: { percent: 42, page: 7, lastReadAt: now.getTime() },
       'librio:organization:v1:device': {
-        version: 1, edits: {}, groups: [
+        version: 1, edits: { 'device:01': { cover: address + '/editorial-fixture.jpg' } }, groups: [
           { id: 'flash', kind: 'series', title: 'Absolute Flash', members: ['01', '03', '30'].map((key) => ({ work: 'device:' + key, issue: key })) },
           { id: 'universo', kind: 'volume', title: 'Universo Absolute', members: [{ work: 'device:03' }, { work: 'device:01' }] },
         ],
@@ -41,28 +42,65 @@ async function run() {
         start: now.getTime() - 60_000, end: now.getTime(), duration: 60_000, pages: { 1: 1, 2: 2 }, completed: true, progress: 100,
       },
     };
-    for (const viewport of [{ width: 393, height: 852 }, { width: 1150, height: 740 }]) {
+    const configurations = [
+      { width: 393, height: 852, theme: 'dark' }, { width: 393, height: 852, theme: 'light' },
+      { width: 1150, height: 740, theme: 'dark' }, { width: 1150, height: 740, theme: 'light' },
+    ];
+    for (const { theme, ...viewport } of configurations) {
       const context = await browser.newContext({ viewport });
-      await context.route('**/*', (route) => route.request().url().startsWith(address) ? route.continue() : route.abort());
+      let catalogRequests = 0;
+      await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === address) return route.continue();
+        if (url.hostname === 'openlibrary.org' && url.pathname === '/search.json') {
+          catalogRequests += 1;
+          assert.equal(url.searchParams.get('title'), 'Edição pública');
+          return route.fulfill({ json: { docs: [{
+            key: '/works/OL123W', title: 'Edição pública', publisher: ['Editora externa'], author_name: ['Autoria de catálogo'], first_publish_year: 2024,
+          }] }, headers: { 'Access-Control-Allow-Origin': '*' } });
+        }
+        if (url.hostname === 'openlibrary.org' && url.pathname === '/works/OL123W.json') {
+          return route.fulfill({ json: { description: 'Descrição bibliográfica da edição pública.' }, headers: { 'Access-Control-Allow-Origin': '*' } });
+        }
+        return route.abort();
+      });
       const page = await context.newPage();
-      await page.addInitScript((fixture) => {
+      await page.addInitScript(({ fixture, theme }) => {
         if (localStorage.getItem('editorial-smoke-seeded')) return;
         for (const [key, value] of Object.entries(fixture)) localStorage.setItem(key, JSON.stringify(value));
+        localStorage.setItem('librio:library-theme', theme);
         localStorage.setItem('editorial-smoke-seeded', 'true');
-      }, fixture);
+      }, { fixture, theme });
       await page.goto(address + '/library?offline=1');
+      await page.getByRole('tab', { name: 'Agrupado' }).waitFor();
       await page.getByRole('button', { name: 'Abrir Absolute Flash', exact: true }).click();
       await page.getByText('3 edições no acervo', { exact: true }).filter({ visible: true }).waitFor();
-      await page.getByRole('button', { name: 'Exibir miniaturas' }).click();
+      if (process.env.LIBRIO_SMOKE_SCREENSHOTS) {
+        await page.screenshot({ path: path.join(process.env.LIBRIO_SMOKE_SCREENSHOTS, 'series-' + viewport.width + '-' + theme + '.png') });
+      }
+      await page.getByRole('button', { name: 'Exibir lista' }).click();
       await page.getByText('Absolute Flash #30', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Voltar', exact: true }).click();
-      const search = page.getByRole('textbox', { name: 'Buscar na estante' });
+      const search = page.getByRole('textbox', { name: 'Buscar no acervo' });
       await search.fill('Absolute Flash #03');
       await page.getByRole('button', { name: 'Abrir Absolute Flash #03', exact: true }).click();
+      await page.getByRole('button', { name: 'Opções da obra' }).click();
       await page.getByRole('button', { name: 'Editar metadados', exact: true }).click();
       await page.getByRole('textbox', { name: 'Editora', exact: true }).fill('Editora Revisada');
+      await page.getByRole('tab', { name: 'Buscar metadados', exact: true }).click();
+      const title = page.getByRole('textbox', { name: 'Título para pesquisa' });
+      assert.equal(await title.inputValue(), '');
+      assert.equal(catalogRequests, 0);
+      await title.fill('Edição pública');
+      await page.getByRole('button', { name: 'Buscar metadados', exact: true }).click();
+      await page.getByRole('button', { name: 'Edição pública', exact: true }).click();
+      await page.getByRole('checkbox', { name: 'Descrição' }).click();
+      assert.equal(await page.getByRole('checkbox', { name: 'Editora', exact: true }).getAttribute('aria-checked'), 'false');
+      await page.getByRole('button', { name: 'Aplicar campos selecionados' }).click();
       await page.getByRole('button', { name: 'Salvar', exact: true }).click();
-      await page.getByText('Editora Revisada', { exact: true }).waitFor();
+      await page.getByText(/^Editora Revisada(?: ·|$)/).waitFor();
+      await page.getByText('Descrição bibliográfica da edição pública.', { exact: true }).waitFor();
+      assert.equal(catalogRequests, 1);
       await page.getByRole('button', { name: 'Ler', exact: true }).click();
       await page.waitForURL((url) => url.pathname === '/reader/local' && url.searchParams.get('localKey') === 'device:03');
       await page.getByText('Absolute Flash #03.cbz', { exact: true }).waitFor();
@@ -81,11 +119,15 @@ async function run() {
       await page.getByRole('button', { name: 'Estatísticas de leitura' }).click();
       await page.getByText('Páginas únicas', { exact: true }).waitFor();
       await page.getByText('Calendário de atividade', { exact: true }).waitFor();
+      if (process.env.LIBRIO_SMOKE_SCREENSHOTS) {
+        await page.screenshot({ path: path.join(process.env.LIBRIO_SMOKE_SCREENSHOTS, 'statistics-' + viewport.width + '-' + theme + '.png') });
+      }
+      await page.getByRole('button', { name: '30 dias', exact: true }).click();
       await page.getByRole('button', { name: 'Hoje', exact: true }).click();
       await page.getByText('1 min', { exact: true }).first().waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       await context.close();
-      console.log('Estante, série, busca, edição, volume e estatísticas em ' + viewport.width + ' × ' + viewport.height);
+      console.log('Estante, série, catálogo, edição, volume e estatísticas em ' + viewport.width + ' × ' + viewport.height + ', tema ' + theme);
     }
   } finally { await browser.close(); server.close(); }
 }
