@@ -1,0 +1,210 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { Module } = require('node:module');
+const { test } = require('node:test');
+const { buildSync } = require('esbuild');
+
+function memoryStorage() {
+  const values = new Map();
+  return {
+    values,
+    async getItem(key) { return values.get(key) ?? null; },
+    async setItem(key, value) { values.set(key, value); },
+    async getAllKeys() { return [...values.keys()]; },
+    async multiGet(keys) { return keys.map((key) => [key, values.get(key) ?? null]); },
+  };
+}
+function load(file, mocks = {}) {
+  const filename = path.join(__dirname, '../src/lib', file);
+  const { outputFiles } = buildSync({
+    entryPoints: [filename], bundle: true, platform: 'node', packages: 'external',
+    external: Object.keys(mocks).filter((id) => id.startsWith('.')), format: 'cjs', write: false,
+  });
+  const instance = new Module(filename, module);
+  instance.paths = module.paths;
+  instance.require = (id) => mocks[id] ?? require(id);
+  instance._compile(outputFiles[0].text, filename);
+  return instance.exports;
+}
+
+test('detecta edições por nome, integra uma edição remota e mantém obras independentes', () => {
+  const { suggestSeries, seriesEvidence } = load('seriesSuggestions.ts');
+  const local = ['001', '0', '9.5', '10'].map((number) => ({
+    id: number, title: 'Absolute Flash #' + number, filename: 'Absolute Flash #' + number + '.cbz', format: 'cbz',
+  }));
+  const annual = { id: 'annual', title: 'Absolute Flash Annual 1', format: 'cbr' };
+  const solo = { id: 'solo', title: 'Batman Ano Um', format: 'pdf' };
+  const volume = { id: '3', title: 'Absolute Flash Edição 3', format: 'pdf' };
+  const suggestions = suggestSeries([...local, annual, solo, volume], []);
+  assert.equal(suggestions.length, 1);
+  assert.deepEqual(suggestions[0].members.map(({ work }) => work), ['0', '001', '3', '9.5', '10', 'annual']);
+  const group = { ...suggestions[0], id: 'flash', kind: 'series' };
+  const cloud = { id: 'new-cloud-edition', title: 'Absolute Flash Issue #11', format: 'cbr' };
+  assert.deepEqual(suggestSeries([...local, annual, volume, cloud], [group], new Set([cloud.id]))[0].members, [{ work: cloud.id, issue: '11' }]);
+  assert.equal(suggestSeries([local[0]], []).length, 0);
+  for (const marker of ['Capítulo', 'Chapter', 'Ch.', 'Vol.', 'Volume', 'Tomo']) {
+    assert.equal(seriesEvidence({ id: marker, title: 'Saga ' + marker + ' 001', format: 'epub' }).issue, '001');
+  }
+});
+
+test('recusa colisões e diferencia reboots, editoras e traduções', () => {
+  const { suggestSeries } = load('seriesSuggestions.ts');
+  const issue = (id, number, metadata = {}) => ({
+    id, title: 'Saga #' + number, format: 'cbz', metadata: { series: 'Saga', issue: number, ...metadata },
+  });
+  assert.deepEqual(suggestSeries([issue('a', '01'), issue('b', '1'), issue('c', '02')], []), []);
+  assert.deepEqual(suggestSeries([issue('a', '01', { publisher: 'A' }), issue('c', '02', { publisher: 'B' })], []), []);
+  assert.deepEqual(suggestSeries([issue('a', '01', { run: '2022' }), issue('c', '02', { run: '2025' })], []), []);
+  assert.deepEqual(suggestSeries([issue('a', '01', { language: 'pt-BR' }), issue('c', '02', { language: 'en' })], []), []);
+  assert.deepEqual(suggestSeries([{ id: 'a', title: 'Obra A', folder: 'Comics', format: 'cbr' }, { id: 'b', title: 'Obra B', folder: 'Comics', format: 'cbz' }], []), []);
+});
+
+test('extrai metadados de ComicInfo e EPUB sem inferir informações ausentes', () => {
+  const { comicMetadata, epubMetadata } = load('editorialMetadata.ts', {
+    'expo-file-system': {}, './nativeMedia': {}, './zipBook': {},
+  });
+  assert.deepEqual(Object.fromEntries(Object.entries(comicMetadata('<ComicInfo><Title>Capítulo &amp; extra</Title><Series>Saga</Series><Number>0</Number><Volume>2023</Volume><Penciller>Artista</Penciller></ComicInfo>')).filter(([, value]) => value)), {
+    title: 'Capítulo & extra', series: 'Saga', issue: '0', run: '2023', illustrator: 'Artista',
+  });
+  const epub = epubMetadata('<package><metadata><dc:title>Contos</dc:title><dc:creator>Autora</dc:creator><dc:language>pt-BR</dc:language><dc:identifier>urn:isbn:9781234567890</dc:identifier><meta id="s" property="belongs-to-collection">Coleção</meta><meta refines="#outro" property="group-position">99</meta><meta refines="#s" property="group-position">2.5</meta></metadata></package>');
+  assert.deepEqual([epub.title, epub.author, epub.language, epub.isbn, epub.series, epub.issue], ['Contos', 'Autora', 'pt-BR', '9781234567890', 'Coleção', '2.5']);
+  assert.equal(epubMetadata('<meta content="Série" name="calibre:series"/><meta name="calibre:series_index" content="2"/>').issue, '2');
+});
+
+test('grava organização por conta, preserva múltiplos volumes e não altera checkpoints legados', async () => {
+  const storage = memoryStorage();
+  const { changeOrganization, readOrganization, saveCollection, workId, aggregateProgress } =
+    load('organization.ts', { '@react-native-async-storage/async-storage': storage });
+  const previousUri = 'content://library/original';
+  const original = { uri: 'file:///old', sourceUri: previousUri };
+  assert.equal(workId(original), workId({ ...original, uri: 'file:///new' }));
+  assert.equal(workId({ ...original, catalogId: 'abc' }), 'device:abc');
+  const legacyKey = 'librio:reader-progress:' + previousUri;
+  await storage.setItem(legacyKey, '37');
+  const member = { work: workId(original) };
+  const add = (id, kind) => changeOrganization('a', (data) => saveCollection(data, { id, kind, title: id, members: [member] }));
+  await Promise.all([add('s1', 'series'), add('v1', 'volume'), add('v2', 'volume'), add('s2', 'series')]);
+  const organized = await readOrganization('a');
+  assert.deepEqual(organized.groups.map(({ members }) => members.length), [0, 1, 1, 1]);
+  assert.deepEqual((await readOrganization('b')).groups, []);
+  assert.deepEqual((await readOrganization()).groups, []);
+  assert.equal(await storage.getItem(legacyKey), '37');
+  assert.equal(aggregateProgress([100, 25, 0, 75]), 50);
+});
+
+test('busca por número normaliza zeros iniciais e separa equivalências não confirmadas', () => {
+  const { defaultLibraryFilters, filterLibrary, libraryCopies } = load('libraryEntries.ts');
+  const local = { uri: 'file:///private', name: 'Absolute Flash #03.cbz', format: 'cbz', size: 24 };
+  const cloud = { id: 'abc', user_id: 'owner', title: 'Absolute Flash #03', file_type: 'cbz', file_size: 24 };
+  assert.equal(libraryCopies([local], [cloud], 'owner', false).length, 2);
+  assert.equal(libraryCopies([{ ...local, cloud: { id: 'abc', userId: 'owner' } }], [cloud], 'owner', false).length, 1);
+  const works = ['3', '30', '001'].map((key) => ({ key, title: 'Edição ' + key, format: 'cbz', offline: true, checkpoint: { percent: 0 } }));
+  assert.deepEqual(filterLibrary(works, 'Absolute Flash #03', 'all', defaultLibraryFilters, () => ['Absolute Flash']).map(({ key }) => key), ['3']);
+});
+
+test('contabiliza somente páginas apresentadas e lidas, separa releituras e cessa em segundo plano', () => {
+  const { createReadingActivity, idleLimit, summarizeActivity } = load('readingActivity.ts', { '@react-native-async-storage/async-storage': memoryStorage() });
+  const at = new Date(2026, 10, 28, 12).getTime();
+  const now = new Date(at);
+  const snapshots = [];
+  const create = (format, session, id) => createReadingActivity({ id, title: 'Saga', format }, session, (item) => snapshots.push(item));
+  const comic = create('cbz', 'first', 'work-a');
+  comic.activate(at);
+  comic.show({ unit: 10, progress: 10 }, at);
+  comic.tick(at + 4000);
+  comic.show({ unit: 40, progress: 40 }, at + 5000);
+  comic.show({ unit: 100, progress: 100, final: true }, at + 5050);
+  comic.tick(at + 8050);
+  comic.show({ unit: 10, progress: 10 }, at + 8050);
+  comic.tick(at + 11_050);
+  comic.pause(at + 12_000);
+  comic.tick(at + idleLimit);
+  const epub = create('epub', 'second', 'work-b');
+  epub.activate(at + 15_000);
+  epub.show({ unit: 999, progress: 100, final: true }, at + 15_000);
+  epub.pause(at + 19_000);
+  const result = summarizeActivity(snapshots, 'today', now);
+  assert.equal(result.duration, 16_000);
+  assert.equal(result.pages, 2);
+  assert.equal(result.rereads, 1);
+  assert.equal(result.books, 1);
+  assert.equal(result.comics, 1);
+  assert.equal(result.started, 2);
+  assert.equal(result.current, 1);
+  assert.equal(result.formats.length, 2);
+});
+
+test('leitura contextual conserva a ordem da série e do volume e mantém lacunas', async () => {
+  const device = { catalogId: 'a', uri: 'file:///a', name: 'Saga #1.cbz', format: 'cbz' };
+  const remote = { id: 'b', title: 'Saga #2', user_id: 'owner' };
+  const targets = [{ local: device }, { book: remote }];
+  const organization = { edits: {}, groups: [
+    { id: 'series', kind: 'series', members: [{ work: 'device:a' }, { work: 'cloud:b' }] },
+    { id: 'volume', kind: 'volume', members: [{ work: 'cloud:b' }, { work: 'device:a' }, { work: 'device:missing' }] },
+  ] };
+  const { contextChapters } = load('readerContext.ts', {
+    './local': { localCategory: () => '' },
+    './cloudShelf': { readCloudCatalog: async () => ({ books: [remote] }) },
+    './editorialShelf': {
+      entryIdentity: (copy, book) => copy ? 'device:' + copy.catalogId : 'cloud:' + book?.id,
+      exactCopies: () => targets,
+      readingTarget: (pair, guest, context) => ({ id: pair.book?.id ?? 'local', context: context.kind, contextId: context.id }),
+    },
+    './organization': { readOrganization: async () => organization },
+  });
+  const series = await contextChapters({ kind: 'series', id: 'series' }, [device], device, undefined, 'owner');
+  assert.deepEqual(series, { index: 0, count: 2, previous: undefined, next: { id: 'b', context: 'series', contextId: 'series' } });
+  const volume = await contextChapters({ kind: 'volume', id: 'volume' }, [device], device, undefined, 'owner');
+  assert.equal(volume.previous.id, 'b');
+  assert.equal(volume.next.id, 'unavailable');
+  const vanished = await contextChapters({ kind: 'series', id: 'gone' }, [device], device, undefined, 'owner');
+  assert.equal(vanished.index, -1);
+  assert.equal(vanished.next, undefined);
+});
+
+test('divide atividade à meia-noite, limita inatividade e grava snapshots isolados e idempotentes', async () => {
+  const storage = memoryStorage();
+  const { createReadingActivity, listActivity, storeActivity, idleLimit, summarizeActivity } =
+    load('readingActivity.ts', { '@react-native-async-storage/async-storage': storage });
+  const start = new Date(2026, 10, 28, 23, 59, 52).getTime();
+  const pending = [];
+  const track = createReadingActivity({ id: 'work', title: 'Leitura', format: 'pdf' }, 'three', (event) => {
+    pending.push(storeActivity(event, 'owner'), storeActivity(event, 'owner'));
+  });
+  track.activate(start);
+  track.show({ unit: 1, progress: 10 }, start);
+  for (let elapsed = 4000; elapsed <= idleLimit + 24_000; elapsed += 4000) track.tick(start + elapsed);
+  track.pause(start + idleLimit + 25_000);
+  await Promise.all(pending);
+  const records = await listActivity('owner');
+  assert.equal(records.length, 2);
+  assert.deepEqual(await listActivity('other'), []);
+  assert.deepEqual(await listActivity(), []);
+  const summary = summarizeActivity(records, 'all', new Date(start + 20_000));
+  assert.equal(summary.duration, idleLimit);
+  assert.equal(summary.current, 2);
+  assert.equal(summary.longest, 2);
+  assert.equal(summary.pages, 1);
+  assert.equal(summary.started, 1);
+});
+
+test('contrato da atualização Android reconhece o APK esperado e distingue versões', async () => {
+  const storage = memoryStorage();
+  const { checkForAppUpdate, dismissAppUpdate, isVersionNewer } = load('updates.ts', { '@react-native-async-storage/async-storage': storage });
+  const previous = global.fetch;
+  try {
+    const url = 'https://example.test/Librio-Android.apk';
+    const response = { tag_name: 'v0.7.0', assets: [{ name: 'Librio-Android.apk', browser_download_url: url }] };
+    global.fetch = async () => ({ ok: true, json: async () => response });
+    assert.equal(isVersionNewer('v0.10.0', '0.9.2'), true);
+    assert.deepEqual(await checkForAppUpdate('0.6.0'), { version: '0.7.0', downloadUrl: url });
+    assert.equal(await checkForAppUpdate('0.7.0'), null);
+    await dismissAppUpdate('0.7.0');
+    assert.equal(await checkForAppUpdate('0.6.0'), null);
+    response.tag_name = 'v0.7.1';
+    response.assets[0].name = 'Librio-Setup-0.7.1.exe';
+    assert.equal(await checkForAppUpdate('0.6.0'), null);
+    global.fetch = async () => ({ ok: false, status: 503 });
+    await assert.rejects(() => checkForAppUpdate('0.6.0'), /503/);
+  } finally { global.fetch = previous; }
+});

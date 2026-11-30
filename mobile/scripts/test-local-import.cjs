@@ -119,4 +119,27 @@ test('seleção SAF, índice offline, duplicatas, categorias e progresso', async
   const downloadedAgain = await lib.storeOfflineCloudCopy(cloud, file, removed);
   assert.ok(lib.getLocalFile(downloadedAgain));
   assert.equal(lib.localProgressKey(downloadedAgain), lib.localProgressKey(cached));
+
+  const batch = Array.from({ length: 12 }, (_, index) => asset('batch-' + index, 'Edição ' + index + '.pdf', '', 32));
+  picked = { assets: batch };
+  const controller = new AbortController();
+  const progress = [];
+  const partial = await lib.importLocalFiles({
+    signal: controller.signal,
+    onProgress(event) { progress.push(event.processed); if (event.processed === 8) controller.abort(); },
+  });
+  assert.deepEqual(progress, [0, 8]);
+  assert.equal(partial.imported, 8);
+  assert.equal(partial.identities.length, 8);
+  assert.equal(partial.cancelled, true);
+  lib = restart();
+  const rest = await lib.importLocalFiles({ signal: new AbortController().signal });
+  assert.equal(rest.duplicates, 8);
+  assert.equal(rest.imported, 4);
+  const before = (await lib.readRememberedLocalFiles()).find((book) => book.sourceUri === batch[0].uri);
+  await lib.retireLocalWork(before);
+  assert.equal(files.get(batch[0].uri), 32);
+  assert.equal(files.has(before.uri), false);
+  picked = { assets: [batch[0]] };
+  assert.equal((await lib.importLocalFiles({})).identities[0], 'device:' + before.catalogId);
 });

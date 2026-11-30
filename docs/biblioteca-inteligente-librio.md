@@ -1,0 +1,65 @@
+# Biblioteca inteligente e estatísticas do Librio
+
+A branch `feature/smart-library-organization` parte de `v0.6.0` (`3edc81b`), que já unificava a estante e inclui a correção de PDF de `v0.5.0` (`6f4ba62`). O código fica na branch de implementação. As versões dos aplicativos, a branch principal e o fluxo de publicação conservam seus valores atuais.
+
+## Auditoria
+
+| Camada | Estrutura encontrada | Decisão |
+| --- | --- | --- |
+| Mobile | Expo Router e React Native. Leitor PDF Android com renderização nativa, controles e confirmação de página. CBZ com índice de acesso aleatório, CBR com libarchive e leitor EPUB em WebView | Integrar contextos e atividade após a apresentação. Preservar os renderizadores, a abertura de PDFs pelo sistema, a barra e as preferências de leitura |
+| Dispositivo | Seletores de documentos e SAF do Android, cópias gerenciadas, AsyncStorage e cache de capas | Gravar importações em lotes. Guardar apenas os metadados extraídos, com limites de leitura, e usar os originais selecionados para recuperar cópias |
+| Nuvem | Supabase Auth, tabelas `books`, `reading_progress`, `book_volumes`, `volume_chapters` e `user_storage`, buckets de documentos e capas | Consumir os contratos atuais e manter as ações explícitas de envio, download e remoção. Consultar volumes da conta e preservar os IDs |
+| Site e Windows | Vite, serviços próprios de catálogo e leitor, contratos em `src/types/database.ts`, integração Electron em `shared/desktop.ts` | Preservar os contratos. A estante editorial e os gráficos novos são recursos mobile. O site continua usando o progresso e os volumes já compartilhados |
+| Design e desempenho | Tema de biblioteca, wallpapers, folhas adaptativas e grades calculadas pela largura disponível | Reaproveitar esses componentes. Virtualizar as listas principais, carregar artes nas linhas montadas e manter a atividade fora da renderização de páginas |
+
+A definição efetiva das políticas RLS e as migrações de produção não estão versionadas no repositório. O escopo local por conta foi exercitado com dados simulados. As políticas remotas e aspectos de autenticação reais precisam de validação em um ambiente Supabase de teste.
+
+## Identidade, organização e importação
+
+- Obra, cópia e relação editorial são entidades distintas. Importações novas recebem um identificador estável no índice. Registros antigos mantêm o checkpoint original e têm um identificador derivado da referência legada. As cópias são exibidas juntas com vínculo explícito. Título, extensão e tamanho iguais não bastam para unir duas entradas.
+- A organização vive em `librio:organization:v1:device` ou `librio:organization:v1:account:<id>`. Série e volume guardam referências ordenadas. Uma obra pode participar de vários volumes. É possível mover uma edição entre séries e conservar as outras associações. A média dos percentuais das obras disponíveis dá o progresso agregado, com peso igual para cada obra.
+- Séries sugeridas usam metadados e padrões de títulos e arquivos. Pastas complementam o reconhecimento de arquivos numerados. Idioma, volume editorial informado e editora ajudam a separar traduções e reedições. Colisões de número ou evidências divergentes são motivo para não sugerir um agrupamento ambíguo. Números inteiros e decimais são ordenados pelo valor. Anuais e especiais identificáveis seguem os números, com ordem editável. As sugestões sempre passam por confirmação.
+- O EPUB usa o manifesto OPF e propriedades de coleção de EPUB 3 ou Calibre. CBZ traz `ComicInfo.xml` quando disponível. O módulo Android consulta `ComicInfo.xml` de CBR com limite de 128 KiB, até 4.096 entradas e arquivo de até 128 MiB. A leitura do índice ZIP para metadados é limitada a 4 MiB e a extração de cada XML a 128 KiB. PDF consulta apenas o dicionário `Info` simples na janela final de 128 KiB. Arquivo antigo ainda sem metadados, XML incompatível, metadados PDF compactados ou arquivo CBR acima do limite usam o título ou nome existente. O acervo remoto usa campos já disponíveis no catálogo.
+- Uma importação grava lotes de oito. Se for interrompida, as obras já indexadas continuam disponíveis. Reexecutar a seleção SAF reaproveita as cópias válidas. Uma importação individual abre revisão apenas quando encontra uma associação plausível. A revisão em lote permite manter obras independentes, editar nomes e ordem, mover edições e atribuir uma categoria opcional.
+- A ordenação dos volumes legados da nuvem é lida do cache ou do Supabase. A edição editorial de um volume legado gera uma versão local para a conta com o mesmo identificador de origem. A tela anterior continua disponível para gerenciar o registro remoto. Isso permite experimentar o novo modelo sem exigir alterações do servidor ou modificar a ordem vista pelo site.
+- O leitor guarda o contexto no checkpoint do dispositivo e reaproveita as chaves legadas. Continuar lendo retoma um contexto ainda válido. Séries seguem a ordem das edições. Volumes seguem a lista manual. Categorias legadas preservam a sequência por pasta. Uma obra aberta sem contexto segue independente. Se a próxima obra exige uma cópia indisponível, o leitor mantém a obra atual e pode tentar novamente.
+- Excluir uma obra solicita confirmação separada da remoção de uma cópia. O original de uma importação permanece na pasta de origem. A remoção da cópia remota e da cópia local é sequencial porque os serviços não compartilham uma transação. Se a etapa local falhar após o sucesso remoto, o item local continua acessível para nova tentativa.
+
+## Estatísticas pessoais
+
+A atividade é registrada no aparelho por sessão e data local, em chaves versionadas de AsyncStorage. A chave combina escopo, dia e ID de sessão. Gravações sequenciais substituem o snapshot da mesma sessão no mesmo dia. Reabrir a tela ou reenviar um snapshot não duplica o registro. A sincronização de posições já existente é independente. Um eventual envio de eventos ou metadados editoriais entre aparelhos exige contrato dedicado e políticas por conta. O Supabase atual não fornece essas estruturas.
+
+- O relógio só avança com leitor pronto, tela em foco e aplicativo em primeiro plano. Interações ou mudança de posição reiniciam a janela de atividade, limitada a dois minutos. O relógio separa a atividade à meia-noite na data local observada na leitura.
+- Uma página fixa precisa ser apresentada pelo leitor e permanecer três segundos. Saltos não contam páginas intermediárias, e callbacks repetidos da mesma página não criam visitas. Páginas únicas e visitas qualificadas adicionais são separadas. Zoom e pré-carregamento não acrescentam páginas.
+- O EPUB registra tempo, progresso e posição de palavra quando informada pelo leitor. A paginação variável do EPUB fica fora da soma de páginas fixas. A conclusão é registrada ao permanecer no final, uma vez por obra no histórico. A distinção entre livros e quadrinhos usa CBR/CBZ como origem para quadrinhos. Um PDF de quadrinhos fica na classe de livros enquanto não houver classificação bibliográfica explícita.
+- A média diária inclui todos os dias do período, inclusive sem atividade. A sequência permite que o dia atual ainda esteja em andamento. O histórico começa quando a funcionalidade é usada. Nenhum tempo ou página é estimado a partir de checkpoints antigos.
+- O primeiro reconhecimento de uma página, o fechamento normal e a ida ao fundo gravam snapshots. Durante o uso, há também gravações periódicas. Um encerramento abrupto pode perder o intervalo ainda sem gravação. O painel carrega os snapshots em lotes, sem fazer essa leitura na abertura da biblioteca.
+
+## Compatibilidade e recuperação
+
+O índice atual `librio:local-library:v2` recebe campos opcionais. A descoberta do antigo `librio-local/index.json` e a interpretação de checkpoints numéricos continuam disponíveis. As estruturas editoriais e de atividade usam novas chaves versionadas e se inicializam sob demanda. O aplicativo não extrai todos os metadados ao primeiro acesso, reescreve a biblioteca inteira para migrar ou cria grupos sem revisão.
+
+Para recuperar uma importação interrompida, abra o mesmo seletor SAF e selecione os mesmos arquivos ou pasta. Para recuperar uma cópia original que ficou indisponível, utilize a ação de reconexão do leitor sem trocar o ID. Em avaliação de upgrade, preserve o sandbox do aplicativo e capture um snapshot do emulador antes da instalação. Um APK antigo continuará interpretando o índice e o progresso legados, mas não terá as novas telas. O Android exige versão de instalação e assinatura compatíveis. A recuperação mais segura é reinstalar código revertido com `versionCode` maior e a mesma chave, ou restaurar o snapshot no emulador.
+
+O mobile consulta a release estável do GitHub e busca `Librio-Android.apk`. O Android verifica a assinatura na instalação. O Windows usa `electron-updater`, `latest.yml`, instalador e blockmap. O workflow deriva a versão da tag e o `versionCode` Android do número de execução. O módulo nativo de leitura de metadados CBR requer uma nova build Android. A configuração atual não inclui Expo Updates nem canal OTA.
+
+## Validação executada
+
+- Tipagem mobile e 20 testes Node dos leitores, importação SAF simulada, cópias, isolamento por conta, contexto, detecção de séries, metadados, estatísticas, compatibilidade legada e contrato da atualização.
+- Exportações Expo Android e Web e build Vite do site.
+- Playwright com Edge em janelas de 393 × 852 e 1150 × 740. Fluxos de estante, série, miniaturas, busca da edição #03, edição de metadados, ordem de volume, estatísticas e seletor de período. As telas usaram dados controlados de teste.
+- Lint do repositório mantém 23 erros preexistentes. A configuração gerada pelo Expo e regras legadas também produzem avisos.
+- Nenhuma dependência ou arte estática foi adicionada ao aplicativo. O bytecode Hermes Android cresceu 138.099 bytes, cerca de 135 KiB, em relação à exportação local de 0.6.0. A diferença de tamanho do APK assinado e métricas de fluidez exigem uma build executável.
+
+## Build experimental e validação pendente
+
+1. Em uma máquina com JDK 17 e Android SDK, use duas cópias de trabalho, uma no ponto `v0.6.0` e outra nesta branch. Use conta e armazenamento Supabase de teste. Rode `npm ci` na raiz e em `mobile`.
+2. Gere uma chave PKCS12 exclusiva para testes com alias `librio-upload` e configure `LIBRIO_UPLOAD_STORE_FILE` e `LIBRIO_UPLOAD_STORE_PASSWORD` localmente. Use a mesma chave nas duas cópias de trabalho. Configure no `app.json` de cada cópia descartável um `android.versionCode` crescente, mantendo `com.librio.mobile`. O APK publicado anteriormente exige a chave de produção correspondente para atualização no mesmo aparelho.
+3. No diretório `mobile`, rode `npx expo prebuild --platform android --no-install`. Em `mobile/android`, rode `gradlew.bat assembleRelease` no Windows ou `./gradlew assembleRelease` no macOS e Linux. O artefato está em `app/build/outputs/apk/release/app-release.apk`. Instale a base e depois a candidata com `adb install -r <apk>`. Preserve o sandbox entre os dois passos.
+4. Antes do upgrade, importe PDF, EPUB e quadrinhos CBR/CBZ. Use arquivos complexos, orientações diversas e uma obra longa. Configure categorias, capas, volume remoto, tema e progresso. Após o upgrade com modo avião, confira o acervo, as preferências, o contexto anterior e a ausência de atividade histórica fictícia.
+5. Em Android, importe mais de oito documentos pelo SAF. Interrompa após o primeiro lote e retome. Confira sugestões com numeração repetida, traduções, ComicInfo, novas edições e arquivos independentes. Verifique upload explícito, pin offline e remoção independente das cópias em uma conta de teste.
+6. Leia pela série, pelo volume, pela categoria e pela obra independente. Em cada caso, saia e retome em Continuar lendo. Deixe a edição seguinte exclusivamente na nuvem, ative modo avião e tente avançar. Confira aviso, posição e possibilidade de nova tentativa. Valide PDF real em celular e tablet, com zoom, rotação, saltos longos e as quatro combinações de animação.
+7. Permaneça em páginas distintas por mais de três segundos, salte muitas páginas, releia uma página, bloqueie a tela e force o encerramento. Verifique páginas únicas, releituras, tempo em primeiro plano, progresso EPUB e a persistência ao reiniciar. Use também modo paisagem, tela dividida e aumento do tamanho da fonte.
+8. Para validar a atualização completa, use um endpoint ou repositório de teste em cópia descartável, com APKs da mesma chave experimental e versões crescentes. Confira detecção, download, cancelamento, retomada e instalação sem limpar dados. Faça o equivalente no Windows com o manifesto, instalador e blockmap de teste.
+
+O ambiente desta implementação não tinha SDK, JDK, emulador ou dispositivo Android disponíveis. A compilação Kotlin, a instalação assinada, os provedores SAF reais, a detecção de atualização ponta a ponta e benchmarks de memória e FPS continuam pendentes. Para a linha 1.0.0, ficam a compatibilidade editorial entre plataformas e aparelhos, observação de desempenho com bibliotecas grandes e confirmação de acessibilidade em dispositivos reais.
