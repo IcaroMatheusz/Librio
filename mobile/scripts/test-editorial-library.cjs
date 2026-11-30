@@ -186,6 +186,46 @@ test('enquadramento do banner cobre toda a moldura, com proporção preservada e
   }
 });
 
+test('volumes preservam vínculos, buscam por nome e ordenam sem atribuir uma leitura a outro volume', async () => {
+  const { findVolumes, mergeVolumeCollections, volumeCards, volumeLayout } = load('volumeShelf.ts');
+  const storage = memoryStorage();
+  const { readVolumeHistory, recordVolumeAccess } = load('readingHistory.ts', { '@react-native-async-storage/async-storage': storage });
+  const { saveCollection } = load('organization.ts', { '@react-native-async-storage/async-storage': storage });
+  const a = { id: 'alfa', kind: 'volume', title: 'Coleção Alfa', createdAt: 30,
+    members: [{ work: 'a' }, { work: 'cloud:a' }, { work: 'b' }] };
+  const b = { id: 'beta', kind: 'volume', title: 'Coleção Beta', createdAt: 10, members: [{ work: 'a' }] };
+  const remote = [{ id: 'cloud', title: 'Nuvem', created_at: '2020-01-01T00:00:00Z', chapters: [
+    { book_id: 'b', chapter_number: 2 }, { book_id: 'a', chapter_number: 1 },
+  ] }];
+  const shadow = { id: 'remote-volume:cloud', kind: 'volume', title: 'Nuvem editada', members: [{ work: 'b' }] };
+  const group = mergeVolumeCollections([a, b, shadow], remote);
+  assert.deepEqual(group.find(({ id }) => id === shadow.id).members, shadow.members);
+  assert.equal(group.find(({ id }) => id === shadow.id).createdAt, Date.parse(remote[0].created_at));
+  assert.deepEqual(mergeVolumeCollections([], remote)[0].members.map(({ work }) => work), ['cloud:a', 'cloud:b']);
+  const repeated = { key: 'a', checkpoint: { percent: 80, lastReadAt: 60, context: { kind: 'volume', id: 'alfa' } } };
+  const lookup = new Map([['a', repeated], ['cloud:a', repeated], ['b', { key: 'b', checkpoint: { percent: 0 } }]]);
+  await Promise.all([recordVolumeAccess(undefined, 'beta', 90), recordVolumeAccess(undefined, 'beta', 30)]);
+  assert.deepEqual(await readVolumeHistory('other'), {});
+  const cards = volumeCards([a, b], lookup, await readVolumeHistory());
+  assert.equal(cards[0].chapterCount, 2);
+  assert.equal(cards[0].progress, 40);
+  const ids = (query, sort) => findVolumes(cards, query, sort).map(({ collection }) => collection.id);
+  assert.deepEqual(ids('COLECAO beta', 'name'), ['beta']);
+  assert.deepEqual(ids('', 'name'), ['alfa', 'beta']);
+  assert.deepEqual(ids('', 'created'), ['alfa', 'beta']);
+  assert.deepEqual(ids('', 'recent'), ['beta', 'alfa']);
+  assert.deepEqual(ids('', 'progress'), ['beta', 'alfa']);
+  assert.equal(volumeCards([b], lookup, {})[0].readAt, 0);
+  const model = { groups: [{ ...b, createdAt: undefined }] };
+  saveCollection(model, model.groups[0]);
+  assert.equal(model.groups[0].createdAt, undefined);
+  saveCollection(model, { ...a, createdAt: undefined });
+  assert.ok(model.groups[1].createdAt > 0);
+  assert.deepEqual(volumeLayout(357, 12), { columns: 2, cardWidth: 172.5 });
+  assert.deepEqual(volumeLayout(1094, 16), { columns: 4, cardWidth: 261.5 });
+  assert.deepEqual(volumeLayout(292, 12), { columns: 1, cardWidth: 292 });
+});
+
 test('busca por número normaliza zeros iniciais e separa equivalências não confirmadas', () => {
   const { defaultLibraryFilters, filterLibrary, libraryCopies } = load('libraryEntries.ts');
   const local = { uri: 'file:///private', name: 'Absolute Flash #03.cbz', format: 'cbz', size: 24 };

@@ -10,7 +10,7 @@ export type Editorial = {
   bannerFrame?: BannerFrame;
 };
 export type Member = { work: string; issue?: string };
-export type Collection = Editorial & { id: string; kind: 'series' | 'volume'; title: string; members: Member[]; signature?: string };
+export type Collection = Editorial & { id: string; kind: 'series' | 'volume'; title: string; members: Member[]; signature?: string; createdAt?: number };
 export type Organization = { version: 1; edits: Record<string, Editorial>; groups: Collection[] };
 export type ReadingContext = { kind: 'series' | 'volume' | 'category'; id: string };
 
@@ -76,8 +76,9 @@ export function saveCollection(data: Organization, group: Collection) {
     }
   }
   const index = data.groups.findIndex(({ id }) => id === group.id);
-  if (index < 0) data.groups.push({ ...group, members });
-  else data.groups[index] = { ...group, members };
+  if (index < 0) data.groups.push({ ...group, members,
+    createdAt: group.createdAt ?? (group.kind === 'volume' && !group.id.startsWith('remote-volume:') ? Date.now() : undefined) });
+  else data.groups[index] = { ...group, members, createdAt: data.groups[index].createdAt ?? group.createdAt };
 }
 
 export function removeCollection(data: Organization, id: string, kind: Collection['kind']) {

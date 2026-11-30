@@ -9,7 +9,7 @@ import { useResponsiveLayout } from '../src/components/atoms';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { LibraryMasthead, LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
 import { LibrarySheets, useLibraryFeedback, type LibrarySheet } from '../src/components/LibrarySheets';
-import { LibraryButton, LibraryIconButton, LibraryProgress, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { LibraryButton, LibraryIconButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { getCloudStorage, getProfile, type StorageInfo } from '../src/lib/account';
 import { getBookCoverUrl, pickAndUploadBook, uploadBook } from '../src/lib/library';
 import {
@@ -22,7 +22,7 @@ import { checkForAppUpdate, dismissAppUpdate, type AppUpdate } from '../src/lib/
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Book, LocalBook } from '../src/lib/types';
 import { compareChapterTitles } from '../src/lib/chapterNavigation';
-import { cloudProgressKey, hideFromResume, readCheckpoints, recordReading, type Checkpoint } from '../src/lib/readingHistory';
+import { cloudProgressKey, hideFromResume, readCheckpoints, readVolumeHistory, recordReading, type Checkpoint } from '../src/lib/readingHistory';
 import { downloadCloudBook, flushCloudPosition, readCloudCatalog, readSyncPreference,
   refreshCloudCatalog, retryCloudProgress, saveSyncPreference } from '../src/lib/cloudShelf';
 import { getShelfUserId } from '../src/lib/supabase';
@@ -31,17 +31,19 @@ import { defaultLibraryFilters, hasCloudLink, hasReadingPosition, latestCheckpoi
 import { AppSheet } from '../src/components/AppSheet';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { SegmentControl } from '../src/components/SegmentControl';
-import { BannerArt } from '../src/components/EditorialBanner';
+import { VolumeCard } from '../src/components/VolumeCard';
 import { BatchMetadata } from '../src/components/BatchMetadata';
 import { indexCollections, shelfTiles, type ShelfTile } from '../src/lib/shelfGrouping';
 import type { ShelfDensity } from '../src/lib/responsiveLayout';
 import { CollectionForm, SuggestionReview } from '../src/components/EditorialForms';
 import { editionLookup, entryIdentity, exactCopies, loadEditorialShelf, makeEditorialEntry, readingTarget, type EditorialEntry } from '../src/lib/editorialShelf';
-import { aggregateProgress, changeOrganization, emptyOrganization, newLibraryId, readOrganization, saveCollection, type Collection, type Editorial } from '../src/lib/organization';
-import { compareIssues, editorialSearch, suggestSeries, type SeriesSuggestion } from '../src/lib/seriesSuggestions';
+import { changeOrganization, emptyOrganization, newLibraryId, readOrganization, saveCollection, type Collection, type Editorial } from '../src/lib/organization';
+import { compareIssues, suggestSeries, type SeriesSuggestion } from '../src/lib/seriesSuggestions';
 import { readVolumeCatalog, refreshVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
+import { featuredVolumeLimit, findVolumes, mergeVolumeCollections, volumeCards, volumeLayout, type VolumeCardModel } from '../src/lib/volumeShelf';
 
-type Row = { key: string; entries: ShelfTile[] };
+type Row = { kind: 'works'; key: string; entries: ShelfTile[] } |
+  { kind: 'volumes'; key: string; cards: VolumeCardModel[]; first: boolean };
 const densityKey = 'librio:shelf-density:v1';
 const densityOptions = [{ value: 'comfortable', label: 'Espaçosa' }, { value: 'auto', label: 'Automática' }, { value: 'compact', label: 'Compacta' }] as const;
 type PendingRar = { file: File; folder: Directory; done: (uri?: string) => void };
@@ -82,6 +84,7 @@ function Library() {
   const [filters, setFilters] = useState(defaultLibraryFilters);
   const [organizationState, setOrganization] = useState<{ owner?: string; data: typeof emptyOrganization }>();
   const [volumeState, setLegacyVolumes] = useState<{ owner: string; data: ShelfVolume[] }>();
+  const [volumeHistory, setVolumeHistory] = useState<Record<string, number>>({});
   const organization = organizationState?.owner === userId ? organizationState?.data ?? emptyOrganization : emptyOrganization;
   const legacyVolumes = useMemo(() => volumeState && volumeState.owner === userId ? volumeState.data : [], [userId, volumeState]);
   const [grouped, setGrouped] = useState(true);
@@ -138,11 +141,12 @@ function Library() {
     const account = guest ? undefined : await getShelfUserId();
     if (!current()) return;
     setUserId(account);
-    const organized = Promise.all([readOrganization(account), account ? readVolumeCatalog(account) : []])
-      .then(([data, volumes]) => {
+    const organized = Promise.all([readOrganization(account), account ? readVolumeCatalog(account) : [], readVolumeHistory(account)])
+      .then(([data, volumes, history]) => {
         if (current()) {
           setOrganization({ owner: account, data });
           setLegacyVolumes(account ? { owner: account, data: volumes } : undefined);
+          setVolumeHistory(history);
         }
       })
       .catch(() => {
@@ -353,22 +357,21 @@ function Library() {
       },
     }, organization);
   }), [copies, covers, history, localCovers, organization, progress, syncProgress]);
-  const volumes = useMemo(() => {
-    const current = organization.groups.filter(({ kind }) => kind === 'volume');
-    const ids = new Set(current.map(({ id }) => id));
-    return [...current, ...legacyVolumes.flatMap((volume): Collection[] => {
-      const id = 'remote-volume:' + volume.id;
-      return ids.has(id) ? [] : [{ id, kind: 'volume', title: volume.title,
-        members: volume.chapters.map(({ book_id }) => ({ work: 'cloud:' + book_id })) }];
-    })];
-  }, [legacyVolumes, organization]);
+  const volumes = useMemo(() => mergeVolumeCollections(organization.groups, legacyVolumes), [legacyVolumes, organization.groups]);
   const collectionIndex = useMemo(() => indexCollections(entries, organization.groups, volumes), [entries, organization.groups, volumes]);
   const { lookup, memberships } = collectionIndex;
   const selecting = selection !== undefined;
   const tiles = useMemo(() => shelfTiles(entries, collectionIndex, query, reading,
     selecting ? { ...filters, grouping: 'all' } : filters, grouped && !selecting),
   [entries, collectionIndex, filters, grouped, query, reading, selecting]);
-  const matchedVolumes = volumes.filter((volume) => editorialSearch(volume.title).includes(editorialSearch(query)));
+  const queryActive = !!query.trim();
+  const volumeModels = useMemo(() => volumeCards(volumes, lookup, volumeHistory), [volumes, lookup, volumeHistory]);
+  const visibleVolumes = useMemo(() => findVolumes(volumeModels, query, 'recent'), [volumeModels, query]);
+  const volumeGrid = volumeLayout(contentWidth, cardGap);
+  const featuredVolumes = useMemo(() => visibleVolumes.slice(0, featuredVolumeLimit), [visibleVolumes]);
+  const featuredColumns = Math.min(volumeGrid.columns, Math.max(1, featuredVolumes.length));
+  const featuredWidth = featuredColumns === 1 && isTablet ? Math.min(contentWidth, 560)
+    : (contentWidth - (featuredColumns - 1) * cardGap) / featuredColumns;
   const managed = manage ? lookup.get(manage) : undefined;
   const visibleSheet = sheet ?? (managed ? { kind: 'work', entry: managed } as const
     : settings === 'storage' && userId ? { kind: 'storage' } as const : null);
@@ -382,7 +385,13 @@ function Library() {
     if (folder) folders.set(folder.uri, { name: folder.name, count: (folders.get(folder.uri)?.count ?? 0) + 1 });
   }
   const rows: Row[] = [];
-  for (let i = 0; i < tiles.length; i += columns) rows.push({ key: tiles[i].entry.key, entries: tiles.slice(i, i + columns) });
+  if (queryActive && !selecting) {
+    for (let i = 0; i < visibleVolumes.length; i += volumeGrid.columns) {
+      rows.push({ kind: 'volumes', key: 'volume-result:' + visibleVolumes[i].collection.id,
+        cards: visibleVolumes.slice(i, i + volumeGrid.columns), first: i === 0 });
+    }
+  }
+  for (let i = 0; i < tiles.length; i += columns) rows.push({ kind: 'works', key: tiles[i].entry.key, entries: tiles.slice(i, i + columns) });
   const resume = entries.filter(({ checkpoint }) => !checkpoint.hidden && readingStatus(checkpoint) === 'reading')
     .sort((a, b) => (b.checkpoint.lastReadAt ?? 0) - (a.checkpoint.lastReadAt ?? 0) || compareChapterTitles(a.title, b.title));
   const resumeWidth = isTablet && resume.length > 1
@@ -419,9 +428,11 @@ function Library() {
       entry.book && fromResume && !last ? entry.checkpoint.volumeId : undefined, remote) });
   }
 
-  function details(kind: string, id?: string, options?: string) {
+  const details = useCallback((kind: string, id?: string, options?: string) => {
     router.push({ pathname: '/details', params: { kind, id, offline, options } });
-  }
+  }, [offline]);
+  const openVolume = useCallback((volume: Collection) => details('volume', volume.id), [details]);
+  const openVolumeMenu = useCallback((volume: Collection) => details('volume', volume.id, '1'), [details]);
 
   function toggleSelection(key: string) {
     setSelection((current) => {
@@ -561,34 +572,20 @@ function Library() {
                 </ScrollView>
               </View>
             )}
-            {(!query.trim() || matchedVolumes.length > 0) && <View style={s.group}>
+            {!queryActive && <View style={s.group}>
               <View style={s.sectionRow}>
                 <Text accessibilityRole="header" style={[s.flex, libraryType.section, { color: colors.text }]}>Meus volumes</Text>
-                <LibraryButton label={volumes.length ? 'Ver todos' : 'Criar volume'} icon={volumes.length ? 'library-big' : 'plus'}
-                  variant="quiet" onPress={() => details('volumes')} />
+                <LibraryButton label="Ver todos" variant="quiet" onPress={() => details('volumes')} />
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}
-                accessibilityLabel="Carrossel de volumes">
-              {matchedVolumes.map((volume) => {
-                const items = [...new Set(volume.members.map(({ work }) => lookup.get(work)).filter((item) => item !== undefined))];
-                const percent = aggregateProgress(items.map(({ checkpoint }) => checkpoint.percent));
-                const cover = volume.banner || volume.cover || items.find((item) => item.cover)?.cover;
-                return <View key={volume.id} style={[s.volumeCard, { width: Math.min(contentWidth, isTablet ? 210 : 178) }]}>
-                  <BannerArt uri={cover} frame={volume.banner ? volume.bannerFrame : undefined} />
-                  <Pressable accessibilityRole="button" accessibilityLabel={volume.title} style={s.volumeLink}
-                    onPress={() => details('volume', volume.id)} onLongPress={() => details('volume', volume.id, '1')}>
-                    <Text numberOfLines={1} style={[libraryType.label, { color: libraryInk.white }]}>{volume.title}</Text>
-                    <Text style={[libraryType.caption, { color: libraryInk.softOnHero }]}>
-                      {volume.members.length} {volume.members.length === 1 ? 'capítulo' : 'capítulos'}{percent !== undefined ? ' · ' + percent + '% lido' : ''}
-                    </Text>
-                    {percent !== undefined && <LibraryProgress value={percent} label={'Progresso de ' + volume.title}
-                      color={libraryInk.yellow} trackColor="rgba(255,255,255,0.25)" />}
-                  </Pressable>
-                  <LibraryIconButton label={'Opções de ' + volume.title} icon="ellipsis" color={libraryInk.white}
-                    style={s.volumeMenu} onPress={() => details('volume', volume.id, '1')} />
-                </View>;
-              })}
-              </ScrollView>
+              {featuredVolumes.length > 0 && <FlatList horizontal
+                showsHorizontalScrollIndicator={Platform.OS === 'web' && featuredVolumes.length > featuredColumns}
+                accessibilityLabel="Carrossel de volumes" data={featuredVolumes}
+                keyExtractor={({ collection }) => collection.id} initialNumToRender={featuredColumns + 1}
+                ItemSeparatorComponent={() => <View style={{ width: cardGap }} />}
+                renderItem={({ item }) => <VolumeCard card={item} width={featuredWidth} onOpen={openVolume} onMenu={openVolumeMenu} />} />}
+              {!visibleVolumes.length && !loading && <Text style={[libraryType.caption, { color: colors.secondary }]}>
+                Crie um volume para reunir suas obras.
+              </Text>}
             </View>}
             <View style={s.group}>
               <View style={s.sectionRow}>
@@ -633,7 +630,7 @@ function Library() {
               <View key={index} style={{ width: cardWidth, aspectRatio: 2 / 3, borderRadius: 8, backgroundColor: colors.inset }} />
             ))}</View>
           </View>
-        ) : query.trim() && matchedVolumes.length ? undefined : <View style={[s.empty, { backgroundColor: colors.surface }]}>
+        ) : <View style={[s.empty, { backgroundColor: colors.surface }]}>
           <Lucide name={searching ? 'search' : 'book-open'} color={colors.accent} size={26} />
           <Text style={[libraryType.section, { color: colors.text }]}>{searching ? 'Nenhum resultado' : entries.length ? 'Obras nos volumes' : 'Estante vazia'}</Text>
           <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{searching ? 'Tente outro termo ou ajuste os filtros.'
@@ -642,7 +639,17 @@ function Library() {
             ? 'Adicione um arquivo para ler offline. Quando se conectar, puxe para atualizar a estante.'
             : 'Adicione um PDF, EPUB, CBR ou CBZ para começar.'}</Text>
         </View>}
-        renderItem={({ item: row }) => (
+        renderItem={({ item: row }) => row.kind === 'volumes' ? (
+          <View>
+            {row.first && <Text accessibilityRole="header" style={[libraryType.section, s.resultsTitle, { color: colors.text }]}>
+              Volumes personalizados
+            </Text>}
+            <View style={[s.grid, { gap: cardGap }]}>
+              {row.cards.map((card) => <VolumeCard key={card.collection.id} card={card} width={volumeGrid.cardWidth}
+                onOpen={openVolume} onMenu={openVolumeMenu} result />)}
+            </View>
+          </View>
+        ) : (
           <View style={[s.grid, { gap: cardGap }]}>
             {row.entries.map(({ entry, group }) => <LibraryBookCard key={entry.key} book={entry} width={cardWidth} progress={entry.checkpoint.percent}
               openLabel="Abrir" selected={selection?.has(entry.key)}
@@ -696,9 +703,6 @@ function Library() {
 }
 
 const s = StyleSheet.create({
-  volumeCard: { minHeight: 112, borderRadius: 11, overflow: 'hidden', backgroundColor: libraryInk.hero },
-  volumeLink: { flex: 1, justifyContent: 'flex-end', padding: 10, paddingTop: 38, gap: 4 },
-  volumeMenu: { position: 'absolute', right: 0, top: 0 },
   flex: { flex: 1 },
   list: { width: '100%', alignSelf: 'center', paddingTop: 4, paddingBottom: 32 },
   header: { gap: 15, paddingBottom: 14 },
@@ -718,6 +722,7 @@ const s = StyleSheet.create({
   search: { flex: 1, minWidth: 148, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
   grid: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
+  resultsTitle: { marginBottom: 10 },
   empty: { alignItems: 'center', gap: 8, padding: 22, borderRadius: 12 },
   centerText: { textAlign: 'center', maxWidth: 420 },
 });

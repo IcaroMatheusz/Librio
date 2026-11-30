@@ -8,6 +8,36 @@ export type Checkpoint = {
 };
 
 const writes = new Map<string, Promise<void>>();
+const volumeWrites = new Map<string, Promise<void>>();
+const volumeHistoryKey = (account?: string) => 'librio:volume-history:v1:' + (account ? 'account:' + account : 'device');
+
+async function loadVolumeHistory(key: string): Promise<Record<string, number>> {
+  try {
+    const raw = JSON.parse(await AsyncStorage.getItem(key) ?? '{}');
+    return raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.fromEntries(Object.entries(raw).flatMap(([id, value]) =>
+        typeof value === 'number' && Number.isFinite(value) && value > 0 ? [[id, value] as const] : [])) : {};
+  } catch { return {}; }
+}
+
+export async function readVolumeHistory(account?: string) {
+  const key = volumeHistoryKey(account);
+  await volumeWrites.get(key)?.catch(() => {});
+  return loadVolumeHistory(key);
+}
+
+export function recordVolumeAccess(account: string | undefined, id: string, at: number) {
+  const key = volumeHistoryKey(account);
+  const write = (volumeWrites.get(key)?.catch(() => {}) ?? Promise.resolve()).then(async () => {
+    const history = await loadVolumeHistory(key);
+    if ((history[id] ?? 0) >= at) return;
+    await AsyncStorage.setItem(key, JSON.stringify({ ...history, [id]: at }));
+  });
+  volumeWrites.set(key, write);
+  const forget = () => { if (volumeWrites.get(key) === write) volumeWrites.delete(key); };
+  void write.then(forget, forget);
+  return write;
+}
 export const cloudProgressKey = (id: string) => `librio:cloud-progress:${id}`;
 export const boundPercent = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
 

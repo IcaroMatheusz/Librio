@@ -41,8 +41,8 @@ function folderDetails(uri: string) {
 
 async function readIndex(): Promise<LocalBook[]> {
   const saved = await AsyncStorage.getItem(INDEX_KEY);
-  let content = saved;
-  if (content === null) {
+  let content = saved ?? '[]';
+  if (saved === null && Platform.OS !== 'web') {
     const legacy = new File(Paths.document, 'librio-local', 'index.json');
     content = legacy.exists ? await legacy.text() : '[]';
   }

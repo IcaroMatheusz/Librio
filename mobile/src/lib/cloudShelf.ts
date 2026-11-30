@@ -7,7 +7,7 @@ import { getReadingFormat, type Book } from './types';
 
 type Catalog = { books: Book[]; progress: Record<string, Checkpoint> };
 export type ShelfVolume = {
-  id: string; title: string; author: string;
+  id: string; title: string; author: string; created_at?: string;
   chapters: { book_id: string; chapter_number: number; title: string }[];
 };
 const emptyCatalog: Catalog = { books: [], progress: {} };
@@ -166,7 +166,7 @@ export async function readVolumeCatalog(userId: string): Promise<ShelfVolume[]> 
 
 export async function refreshVolumeCatalog(userId: string) {
   const client = requireSupabase();
-  const { data, error } = await client.from('book_volumes').select('id,title,author')
+  const { data, error } = await client.from('book_volumes').select('id,title,author,created_at')
     .eq('user_id', userId).order('created_at', { ascending: false });
   if (error) throw error;
   const volumes: ShelfVolume[] = (data ?? []).map((volume) => ({ ...volume, chapters: [] }));

@@ -3,8 +3,9 @@ import { Image, StyleSheet, Text, View, type GestureResponderEvent } from 'react
 import { LibraryButton, LibraryIconButton, libraryGradients, libraryInk, libraryType } from '../design/libraryTheme';
 import { bannerFrame, bannerGeometry, defaultBannerFrame, type BannerFrame } from '../lib/bannerFraming';
 
-export function BannerArt({ uri, frame, blur, onMove }: {
-  uri?: string; frame?: BannerFrame; blur?: boolean; onMove?: (value: BannerFrame) => void;
+export function BannerArt({ uri, frame, blur, onMove, shade = true, onImageError }: {
+  uri?: string; frame?: BannerFrame; blur?: boolean; shade?: boolean;
+  onMove?: (value: BannerFrame) => void; onImageError?: (uri: string) => void;
 }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [natural, setNatural] = useState<{ width: number; height: number; uri: string }>();
@@ -32,10 +33,13 @@ export function BannerArt({ uri, frame, blur, onMove }: {
       current.width === layout.width && current.height === layout.height ? current : { width: layout.width, height: layout.height })}>
     {uri && uri !== failed && <Image accessible={false} source={{ uri }} resizeMode="cover" blurRadius={blur ? 16 : 0}
       style={geometry ? [s.image, geometry] : s.centered}
-      onError={() => setFailed(uri)} onLoad={({ nativeEvent: { source } }) => {
-        if (source?.width && source.height) setNatural({ uri, width: source.width, height: source.height });
+      onError={() => { setFailed(uri); onImageError?.(uri); }} onLoad={({ nativeEvent }) => {
+        const target = (nativeEvent as unknown as { target?: { naturalWidth?: number; naturalHeight?: number } }).target;
+        const width = nativeEvent.source?.width || target?.naturalWidth;
+        const height = nativeEvent.source?.height || target?.naturalHeight;
+        if (width && height) setNatural({ uri, width, height });
       }} />}
-    <View pointerEvents="none" style={s.shade} />
+    {shade && <View pointerEvents="none" style={s.shade} />}
   </View>;
 }
 

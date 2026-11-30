@@ -21,7 +21,7 @@ import { getReadingFormat, type Book, type LocalBook, type ReadingFormat } from 
 import { estimateRemaining, sampleReadingPace, type ReadingPace } from '../../src/lib/readingPace';
 import { saveAutomaticCover } from '../../src/lib/localCovers';
 import { adjacentChapters, pageStep, positionInChapter, type ChapterDirection, type ChapterEdge } from '../../src/lib/chapterNavigation';
-import { boundPercent, cloudProgressKey, readCheckpoint, recordReading, type Checkpoint } from '../../src/lib/readingHistory';
+import { boundPercent, cloudProgressKey, readCheckpoint, recordReading, recordVolumeAccess, type Checkpoint } from '../../src/lib/readingHistory';
 import { IconButton } from '../../src/components/IconButton';
 import { useReaderSettings } from '../../src/components/ReaderSettings';
 import { LoadingIndicator } from '../../src/components/Loading';
@@ -525,6 +525,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
       ...(firstPosition ? { percent: displayPercent, page: textMode ? undefined : page, epubWord: edge === 'start' ? undefined : saved.epubWord } : {}) };
     checkpoint.current = opening;
     saveCheckpoint(source, opening, firstPosition && opening.percent !== saved.percent);
+    const readingVolume = activeContext?.kind === 'volume' ? activeContext.id : volume ? 'remote-volume:' + volume : undefined;
+    if (source.key && readingVolume) void recordVolumeAccess(source.account, readingVolume, opening.lastReadAt).catch(() => {});
   }, [activeContext, context, source, ready, displayPercent, page, textMode, edge, volume]);
 
   useEffect(() => {
