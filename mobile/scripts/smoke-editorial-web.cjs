@@ -26,15 +26,17 @@ async function run() {
     const localDay = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
     const sourceUri = (key) => 'content://provider/document/primary%3AHQ%2FAbsolute%20Flash%20%23' + key + '.cbz';
     const fixture = {
-      'librio:local-library:v2': ['01', '03', '30'].map((key) => ({
+      'librio:local-library:v2': ['01', '03', '30', '40'].map((key) => ({
         catalogId: key, uri: 'file:///fixture/' + key + '.cbz', sourceUri: sourceUri(key),
-        name: 'Absolute Flash #' + key + '.cbz', format: 'cbz', size: 24, category: 'DC Comics',
+        name: (key === '40' ? 'Aventura em dois volumes' : 'Absolute Flash #' + key) + '.cbz', format: 'cbz', size: 24, category: 'DC Comics',
       })),
       ['librio:reader-progress:' + sourceUri('01')]: { percent: 42, page: 7, lastReadAt: now.getTime() },
       'librio:organization:v1:device': {
         version: 1, edits: { 'device:01': { cover: address + '/editorial-fixture.jpg' } }, groups: [
           { id: 'flash', kind: 'series', title: 'Absolute Flash', members: ['01', '03', '30'].map((key) => ({ work: 'device:' + key, issue: key })) },
-          { id: 'universo', kind: 'volume', title: 'Universo Absolute', members: [{ work: 'device:03' }, { work: 'device:01' }] },
+          { id: 'universo', kind: 'volume', title: 'Universo Absolute', banner: address + '/editorial-fixture.jpg', members: [{ work: 'device:03' }, { work: 'device:01' }] },
+          { id: 'colecao-1', kind: 'volume', title: 'Coleção Alfa', members: [{ work: 'device:40' }] },
+          { id: 'colecao-2', kind: 'volume', title: 'Coleção Beta', members: [{ work: 'device:40' }] },
         ],
       },
       ['librio:activity:v1:device:' + localDay + ':fixture']: {
@@ -73,6 +75,7 @@ async function run() {
       }, { fixture, theme });
       await page.goto(address + '/library?offline=1');
       await page.getByRole('tab', { name: 'Agrupado' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Abrir Aventura em dois volumes', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Abrir Absolute Flash', exact: true }).click();
       await page.getByText('3 edições no acervo', { exact: true }).filter({ visible: true }).waitFor();
       if (process.env.LIBRIO_SMOKE_SCREENSHOTS) {
@@ -112,10 +115,49 @@ async function run() {
       await page.waitForURL((url) => url.pathname === '/reader/local' && url.searchParams.get('localKey') === 'device:01');
       await page.getByText('Absolute Flash #01.cbz', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Voltar à estante' }).click();
-      await page.getByRole('button', { name: /Universo Absolute/ }).click();
+      await page.getByRole('button', { name: 'Universo Absolute', exact: true }).click();
       await page.getByText('2 capítulos', { exact: true }).filter({ visible: true }).waitFor();
       assert.deepEqual(await page.getByText(/^Absolute Flash #0[13]$/).filter({ visible: true }).allTextContents(), ['Absolute Flash #03', 'Absolute Flash #01']);
       await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+      if (theme === 'dark') {
+        await page.getByRole('button', { name: 'Opções de Universo Absolute', exact: true }).click();
+        await page.getByRole('button', { name: 'Personalizar', exact: true }).click();
+        await page.getByText('Prévia do banner', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Aumentar zoom do banner' }).click();
+        await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem('librio:organization:v1:device')).groups
+          .some((group) => group.id === 'universo' && group.bannerFrame?.zoom > 1 && group.banner));
+        await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+        await page.getByRole('button', { name: 'Filtrar e ordenar', exact: true }).click();
+        await page.getByRole('switch', { name: 'Exibir obras pertencentes a volumes' }).click();
+        await page.getByRole('button', { name: 'Aplicar filtros', exact: true }).click();
+        await page.getByRole('button', { name: 'Abrir Aventura em dois volumes', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Limpar filtros', exact: true }).click();
+        for (const title of ['Coleção Alfa', 'Coleção Beta']) {
+          await page.getByRole('button', { name: 'Opções de ' + title, exact: true }).click();
+          await page.getByRole('button', { name: 'Excluir volume', exact: true }).click();
+          await page.getByText('Excluir volume?', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Confirmar exclusão', exact: true }).click();
+          await page.getByRole('button', { name: title, exact: true }).waitFor({ state: 'detached' });
+          if (title === 'Coleção Alfa') assert.equal(await page.getByRole('button', { name: 'Abrir Aventura em dois volumes', exact: true }).count(), 0);
+        }
+        await page.getByRole('button', { name: 'Abrir Aventura em dois volumes', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Organizar acervo', exact: true }).click();
+        await page.getByRole('tab', { name: 'Compacta', exact: true }).click();
+        await page.getByRole('button', { name: 'Selecionar obras', exact: true }).click();
+        await page.getByRole('checkbox', { name: 'Aventura em dois volumes', exact: true }).click();
+        await page.getByRole('checkbox', { name: 'Absolute Flash #03', exact: true }).click();
+        await page.getByRole('button', { name: 'Editar selecionadas (2)', exact: true }).click();
+        await page.getByRole('switch', { name: 'Alterar categoria', exact: true }).click();
+        await page.getByRole('textbox', { name: 'Categoria', exact: true }).fill('Validação');
+        await page.getByRole('button', { name: 'Aplicar alterações', exact: true }).click();
+        await page.waitForFunction(() => {
+          const organization = JSON.parse(localStorage.getItem('librio:organization:v1:device'));
+          return organization.edits['device:40']?.category === 'Validação' && organization.edits['device:03']?.category === 'Validação';
+        });
+        assert.equal(await page.evaluate(() => localStorage.getItem('librio:shelf-density:v1')), 'compact');
+        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('librio:local-library:v2')).map(({ catalogId }) => catalogId)), ['01', '03', '30', '40']);
+      }
       await page.getByRole('button', { name: 'Estatísticas de leitura' }).click();
       await page.getByText('Páginas únicas', { exact: true }).waitFor();
       await page.getByText('Calendário de atividade', { exact: true }).waitFor();

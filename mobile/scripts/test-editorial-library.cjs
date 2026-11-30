@@ -140,6 +140,52 @@ test('grava organização por conta, preserva múltiplos volumes e não altera c
   assert.equal(aggregateProgress([100, 25, 0, 75]), 50);
 });
 
+test('a estante oculta obras de volumes por padrão e só reapresenta quando o último vínculo acaba', async () => {
+  const storage = memoryStorage();
+  const { removeCollection } = load('organization.ts', { '@react-native-async-storage/async-storage': storage });
+  const { indexCollections, shelfTiles } = load('shelfGrouping.ts', {
+    '@react-native-async-storage/async-storage': storage,
+    './editorialShelf': { editionLookup(entries) {
+      return new Map(entries.flatMap((entry) => [[entry.key, entry], ...(entry.linked ? [['cloud:' + entry.book.id, entry]] : [])]));
+    } },
+  });
+  const { defaultLibraryFilters: defaults } = load('libraryEntries.ts');
+  const one = { key: 'a', title: 'Um arquivo', format: 'cbz', offline: true, checkpoint: { percent: 44 }, editorial: { category: 'Aventura' },
+    linked: true, book: { id: 'cloud-a' } };
+  const two = { ...one, key: 'b', title: 'Uma série', linked: false };
+  const series = { id: 'series', kind: 'series', title: 'Série', members: [{ work: 'b' }] };
+  const volume1 = { id: 'v1', kind: 'volume', title: 'Primeiro', members: [{ work: 'cloud:cloud-a' }, { work: 'b' }] };
+  const volume2 = { id: 'v2', kind: 'volume', title: 'Segundo', members: [{ work: 'a' }] };
+  const data = { version: 1, edits: { a: { category: 'Aventura' } }, groups: [series, volume1, volume2] };
+  const result = (query = '', filters = defaults, grouped = true) => shelfTiles([one, two],
+    indexCollections([one, two], data.groups, data.groups.filter(({ kind }) => kind === 'volume')), query, 'all', filters, grouped)
+    .map(({ entry }) => entry.key).sort();
+  assert.deepEqual(result(), ['series']);
+  assert.deepEqual(result('', { ...defaults, showVolumeWorks: true }), ['a', 'b', 'series']);
+  assert.deepEqual(result('Um arquivo'), ['a']);
+  assert.deepEqual(result('', defaults, false), ['a', 'b']);
+  removeCollection(data, 'v1', 'volume');
+  assert.deepEqual(result(), ['series']);
+  removeCollection(data, 'v2', 'volume');
+  assert.deepEqual(result(), ['a', 'series']);
+  assert.deepEqual(data.edits, { a: { category: 'Aventura' } });
+  assert.equal(one.checkpoint.percent, 44);
+  assert.deepEqual(data.groups, [series]);
+});
+
+test('enquadramento do banner cobre toda a moldura, com proporção preservada em celular e tablet', () => {
+  const { bannerFrame, bannerGeometry } = load('bannerFraming.ts');
+  assert.deepEqual(bannerFrame({ x: -1, y: 2, zoom: Infinity }), { x: 0, y: 1, zoom: 1 });
+  for (const [width, height] of [[330, 220], [1024, 310], [568, 220]]) {
+    for (const [artWidth, artHeight] of [[600, 1200], [1500, 600], [100, 100]]) {
+      const geom = bannerGeometry(width, height, artWidth, artHeight, { x: 0.2, y: 0.9, zoom: 1.8 });
+      assert.ok(Math.abs(geom.width / geom.height - artWidth / artHeight) < 1e-10);
+      assert.ok(geom.left <= 0 && geom.top <= 0);
+      assert.ok(geom.left + geom.width >= width && geom.top + geom.height >= height);
+    }
+  }
+});
+
 test('busca por número normaliza zeros iniciais e separa equivalências não confirmadas', () => {
   const { defaultLibraryFilters, filterLibrary, libraryCopies } = load('libraryEntries.ts');
   const local = { uri: 'file:///private', name: 'Absolute Flash #03.cbz', format: 'cbz', size: 24 };

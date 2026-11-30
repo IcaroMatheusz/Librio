@@ -34,6 +34,7 @@ import { useFeedback } from '../../src/components/AppSheet';
 import { contextChapters } from '../../src/lib/readerContext';
 import { validReadingContext, workId } from '../../src/lib/organization';
 import { useReadingActivity } from '../../src/lib/useReadingActivity';
+import { ShelfAccess } from '../../src/components/ShelfAccess';
 
 type Source = { file: File; format: ReadingFormat; title: string; key: string; onDevice: boolean; book?: Book; localBook?: LocalBook; sync?: boolean; resumeEstimate?: string; account?: string; work?: string };
 type Target = ReaderTarget;
@@ -86,8 +87,10 @@ function saveCheckpoint(source: Source, checkpoint: Checkpoint, syncCloud: boole
 
 export default function Reader() {
   const { id, localKey, uri, volume, offline, remote, context, contextId } = useLocalSearchParams<Target>();
-  return <ReaderSequence key={JSON.stringify([id, localKey, uri, volume, offline, remote, context, contextId])}
-    initial={{ id, localKey, uri, volume, offline, remote, context, contextId }} />;
+  return <ShelfAccess guest={offline === '1' || id === 'external'}>
+    <ReaderSequence key={JSON.stringify([id, localKey, uri, volume, offline, remote, context, contextId])}
+      initial={{ id, localKey, uri, volume, offline, remote, context, contextId }} />
+  </ShelfAccess>;
 }
 
 function ReaderSequence({ initial }: { initial: Target }) {

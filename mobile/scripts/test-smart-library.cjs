@@ -164,6 +164,44 @@ test('mantém metadados e ordem do volume por conta e reenvia somente progresso 
   assert.equal(JSON.parse(values.get(key)).pendingCloud, false);
 });
 
+test('exclusão remota limita a operação ao volume possuído e rejeita o cache antigo', async () => {
+  const saved = new Map();
+  const calls = [];
+  let account = 'reader';
+  let refused = false;
+  const query = {
+    delete() { calls.push(['delete']); return this; },
+    eq(field, value) { calls.push([field, value]); return this; },
+    select(field) { calls.push(['select', field]); return this; },
+    maybeSingle: async () => refused ? { error: { code: '23503' } } : { data: { id: 'volume' } },
+  };
+  const lib = load('cloudShelf.ts', {
+    '@react-native-async-storage/async-storage': {
+      getItem: async (key) => saved.get(key), setItem: async (key, value) => { saved.set(key, value); },
+      multiSet: async (pairs) => { for (const [key, value] of pairs) saved.set(key, value); },
+    },
+    'expo-file-system': {}, './library': {},
+    './supabase': { requireSupabase: () => ({
+      auth: { getUser: async () => ({ data: { user: { id: account } } }) },
+      from: (name) => { calls.push(['table', name]); return query; },
+    }) },
+  });
+  const snapshot = [{ id: 'volume', title: 'Volume', chapters: [{ book_id: 'chapter' }] }];
+  await lib.saveVolumeCatalog('reader', snapshot);
+  refused = true;
+  await assert.rejects(() => lib.deleteCloudVolume('reader', 'volume'), /continua na sua conta/);
+  assert.deepEqual(await lib.cachedVolumeOrder('reader', 'volume'), ['chapter']);
+  refused = false;
+  calls.length = 0;
+  await lib.deleteCloudVolume('reader', 'volume');
+  assert.deepEqual(calls, [['table', 'book_volumes'], ['delete'], ['id', 'volume'], ['user_id', 'reader'], ['select', 'id']]);
+  await lib.saveVolumeCatalog('reader', snapshot);
+  assert.deepEqual(await lib.readVolumeCatalog('reader'), []);
+  assert.deepEqual(await lib.cachedVolumeOrder('reader', 'volume'), []);
+  account = 'other';
+  await assert.rejects(() => lib.deleteCloudVolume('reader', 'volume'), /Entre na sua conta/);
+});
+
 test('sessão offline usa a última conta somente em erro transitório e cessa ao sair', async () => {
   const values = new Map();
   let emit;
@@ -202,5 +240,63 @@ test('sessão offline usa a última conta somente em erro transitório e cessa a
     else process.env.EXPO_PUBLIC_SUPABASE_URL = previousUrl;
     if (previousKey === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
     else process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = previousKey;
+  }
+});
+
+test('inicialização aguarda sessão recuperada, distingue expiração e nunca reabre conta após logout', async () => {
+  const priorUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const priorKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://fixture.invalid';
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'fixture';
+  const make = (stored) => {
+    let emit;
+    let settle;
+    let checked = 0;
+    let cached = stored;
+    const session = load('supabase.ts', {
+      'react-native-url-polyfill/auto': {},
+      '@react-native-async-storage/async-storage': {
+        getItem: async () => cached, setItem: async (_, value) => { cached = value; }, removeItem: async () => { cached = null; },
+      },
+      '@supabase/supabase-js': {
+        isAuthRetryableFetchError: (error) => error?.name === 'AuthRetryableFetchError',
+        createClient: () => ({ auth: {
+          onAuthStateChange: (callback) => { emit = callback; },
+          getSession: () => { checked += 1; return new Promise((resolve) => { settle = resolve; }); },
+        } }),
+      },
+    });
+    return { ...session, checked: () => checked, finish: (result) => settle(result), logout: () => emit('SIGNED_OUT') };
+  };
+  try {
+    const online = make(null);
+    const going = online.initializeShelfSession();
+    assert.equal(online.getShelfSession().status, 'loading');
+    assert.equal(going, online.initializeShelfSession());
+    assert.equal(online.checked(), 1);
+    online.finish({ data: { session: { user: { id: 'reader' } } } });
+    await going;
+    assert.deepEqual(online.getShelfSession(), { status: 'account', userId: 'reader', offline: false });
+
+    for (const [error, cached, expected] of [
+      [{ name: 'AuthRetryableFetchError' }, 'offline-reader', { status: 'account', userId: 'offline-reader', offline: true }],
+      [{ name: 'AuthApiError', code: 'refresh_token_not_found' }, 'expired-reader', { status: 'guest' }],
+      [null, null, { status: 'guest' }],
+    ]) {
+      const client = make(cached);
+      const result = client.initializeShelfSession();
+      client.finish({ data: { session: null }, error });
+      await result;
+      assert.deepEqual(client.getShelfSession(), expected);
+    }
+    const race = make('reader');
+    const pending = race.initializeShelfSession();
+    race.logout();
+    race.finish({ data: { session: { user: { id: 'reader' } } } });
+    await pending;
+    assert.deepEqual(race.getShelfSession(), { status: 'guest' });
+  } finally {
+    if (priorUrl === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_URL; else process.env.EXPO_PUBLIC_SUPABASE_URL = priorUrl;
+    if (priorKey === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY; else process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = priorKey;
   }
 });

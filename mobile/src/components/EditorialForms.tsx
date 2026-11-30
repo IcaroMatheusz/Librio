@@ -11,14 +11,18 @@ import { AppSheet, useFeedback } from './AppSheet';
 import { FormField } from './AccountForm';
 import { SegmentControl } from './SegmentControl';
 import { BibliographyPicker } from './BibliographyPicker';
+import { BannerPreview } from './EditorialBanner';
 
 const sections = [
   { value: 'info', label: 'Informações' }, { value: 'art', label: 'Aparência' }, { value: 'works', label: 'Obras' },
   { value: 'lookup', label: 'Buscar metadados' },
 ] as const;
 
-export function CollectionForm({ group, entries, close, save }: {
+export type CollectionSection = 'info' | 'art' | 'works';
+
+export function CollectionForm({ group, entries, close, save, initialSection = 'info' }: {
   group: Collection; entries: EditorialEntry[]; close: () => void; save: (data: Collection) => Promise<unknown>;
+  initialSection?: CollectionSection;
 }) {
   const indexed = useMemo(() => editionLookup(entries), [entries]);
   const [draft, setDraft] = useState<Collection>(() => ({
@@ -27,7 +31,7 @@ export function CollectionForm({ group, entries, close, save }: {
       return [work, { ...member, work }];
     })).values()],
   }));
-  const [section, setSection] = useState<(typeof sections)[number]['value']>('info');
+  const [section, setSection] = useState<(typeof sections)[number]['value']>(initialSection);
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -152,19 +156,19 @@ function ArtworkFields({ data, change }: { data: Editorial; change: (data: Edito
       folder.create({ intermediates: true, idempotent: true });
       const target = new File(folder, newLibraryId() + '.' + extension);
       await new File(asset.uri).copy(target);
-      change({ ...data, [field]: target.uri });
+      change(field === 'banner' ? { ...data, banner: target.uri, bannerFrame: undefined } : { ...data, cover: target.uri });
     } catch (error) {
       notify('Imagem indisponível', error instanceof Error ? error.message : 'Tente selecionar outra imagem.');
     } finally { setBusy(false); }
   }
   return <>
     <EditorialImage uri={data.cover} size="hero" />
-    {!!data.banner && <EditorialImage banner uri={data.banner} />}
+    {!!data.banner && <BannerPreview uri={data.banner} frame={data.bannerFrame} change={(bannerFrame) => change({ ...data, bannerFrame })} />}
     <View style={s.actions}>
       <LibraryButton label="Escolher capa" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('cover')} />
       <LibraryButton label="Escolher banner" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('banner')} />
       {data.cover && <LibraryButton label="Limpar capa" variant="quiet" onPress={() => change({ ...data, cover: '' })} />}
-      {data.banner && <LibraryButton label="Limpar banner" variant="quiet" onPress={() => change({ ...data, banner: '' })} />}
+      {data.banner && <LibraryButton label="Limpar banner" variant="quiet" onPress={() => change({ ...data, banner: '', bannerFrame: undefined })} />}
     </View>
   </>;
 }

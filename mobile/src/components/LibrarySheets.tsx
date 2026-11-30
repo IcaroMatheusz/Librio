@@ -320,6 +320,11 @@ function FilterEditor({ initial, categories, account, onApply, onCategory }: {
         { value: 'all', label: 'Todos' }, { value: 'series', label: 'Séries' }, { value: 'individual', label: 'Obras independentes' },
       ]} select={(grouping) => setFilters({ ...filters, grouping })} />
       <View style={s.switchRow}>
+        <Text style={[s.rowLabel, s.grow, { color: colors.text }]}>Exibir obras pertencentes a volumes</Text>
+        <Switch accessibilityLabel="Exibir obras pertencentes a volumes" value={filters.showVolumeWorks}
+          trackColor={{ true: colors.accent, false: colors.controlBorder }} onValueChange={(showVolumeWorks) => setFilters({ ...filters, showVolumeWorks })} />
+      </View>
+      <View style={s.switchRow}>
         <Text style={[s.rowLabel, s.grow, { color: colors.text }]}>Somente disponíveis offline</Text>
         <Switch accessibilityLabel="Somente disponíveis offline" value={filters.offline}
           trackColor={{ true: colors.accent, false: colors.controlBorder }} onValueChange={(offline) => setFilters({ ...filters, offline })} />

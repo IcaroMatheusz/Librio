@@ -10,8 +10,9 @@ export type LibraryFilters = {
   sort: 'default' | 'title' | 'recent' | 'progress';
   category: string;
   grouping: 'all' | 'series' | 'individual';
+  showVolumeWorks: boolean;
 };
-export const defaultLibraryFilters: LibraryFilters = { location: 'all', format: 'all', offline: false, sort: 'default', category: '', grouping: 'all' };
+export const defaultLibraryFilters: LibraryFilters = { location: 'all', format: 'all', offline: false, sort: 'default', category: '', grouping: 'all', showVolumeWorks: false };
 
 export type LibraryEntry = {
   key: string;

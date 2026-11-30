@@ -1,12 +1,12 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
-import type { Session } from '@supabase/supabase-js';
-import { getShelfUserId, requireSupabase } from '../src/lib/supabase';
+import { requireSupabase } from '../src/lib/supabase';
 import { AccountForm, FormField } from '../src/components/AccountForm';
 import { AppSheet } from '../src/components/AppSheet';
-import { LoadingIndicator } from '../src/components/Loading';
+import { ShelfLoading } from '../src/components/ShelfAccess';
+import { useShelfSession } from '../src/lib/useShelfSession';
 import { LibraryButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { wallpapers } from '../src/config/wallpapers';
 import { AuthNotice } from '../src/components/AuthNotice';
@@ -15,7 +15,7 @@ import { authFeedback, invalidEmail, validEmail, type AuthFeedback } from '../sr
 export default function SignIn() {
   const { colors } = useLibraryTheme();
   const { recover: recoverParam } = useLocalSearchParams<{ recover?: string }>();
-  const [session, setSession] = useState<Session | null>(null);
+  const session = useShelfSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,21 +25,6 @@ export default function SignIn() {
   const [recoveryMessage, setRecoveryMessage] = useState<AuthFeedback | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    try {
-      const client = requireSupabase();
-      void getShelfUserId().then((userId) => { if (active && userId) router.replace('/library'); });
-      const { data } = client.auth.onAuthStateChange((event, next) => {
-        if (event === 'PASSWORD_RECOVERY') return;
-        setSession(next);
-        if (next) router.replace('/library');
-      });
-      return () => { active = false; data.subscription.unsubscribe(); };
-    } catch (caught) {
-      setError(authFeedback('login', caught));
-    }
-  }, []));
 
   async function submit() {
     if (busy) return;
@@ -88,7 +73,8 @@ export default function SignIn() {
     }
   }
 
-  if (session) return <View style={[s.loading, { backgroundColor: colors.background }]}><LoadingIndicator label="Carregando sua estante…" /></View>;
+  if (session.status === 'loading') return <ShelfLoading />;
+  if (session.status === 'account') return <Redirect href="/library" />;
   return (
     <AccountForm artwork={wallpapers.login} focalPoint={0.5} title="Entrar no Librio">
       <AuthNotice feedback={error} />
@@ -116,6 +102,5 @@ export default function SignIn() {
 }
 
 const s = StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   links: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap' },
 });

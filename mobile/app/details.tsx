@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { BookIcon, Screen, useResponsiveLayout } from '../src/components/atoms';
 import { AppSheet, useFeedback } from '../src/components/AppSheet';
-import { CollectionForm, EditorialImage, WorkEditor } from '../src/components/EditorialForms';
-import { LibraryButton, LibraryIconButton, LibraryProgress, libraryGradients, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
-import { readVolumeCatalog } from '../src/lib/cloudShelf';
+import { ShelfAccess } from '../src/components/ShelfAccess';
+import { CollectionForm, EditorialImage, WorkEditor, type CollectionSection } from '../src/components/EditorialForms';
+import { EditorialBanner } from '../src/components/EditorialBanner';
+import { LibraryButton, LibraryIconButton, LibraryProgress, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { deleteCloudVolume, readVolumeCatalog } from '../src/lib/cloudShelf';
 import { editionLookup, loadEditorialShelf, readingTarget, type EditorialEntry } from '../src/lib/editorialShelf';
 import { getBookCoverUrl } from '../src/lib/library';
-import { aggregateProgress, changeOrganization, emptyOrganization, newLibraryId, saveCollection, type Collection, type Editorial, type ReadingContext } from '../src/lib/organization';
+import { aggregateProgress, changeOrganization, emptyOrganization, newLibraryId, removeCollection, saveCollection, type Collection, type Editorial, type ReadingContext } from '../src/lib/organization';
 import { getShelfUserId } from '../src/lib/supabase';
 import { refreshLocalEditorial } from '../src/lib/local';
 import { generateLocalCover } from '../src/lib/localCovers';
@@ -37,8 +39,13 @@ function CoverArt({ uri, book, grid }: { uri?: string; book?: Book; grid?: boole
   return <EditorialImage uri={artwork} size={grid ? 'grid' : 'row'} />;
 }
 
-export default function Details() {
-  const { kind, id, offline, selected } = useLocalSearchParams<{ kind?: string; id?: string; offline?: string; selected?: string }>();
+export default function DetailsRoute() {
+  const { offline } = useLocalSearchParams<{ offline?: string }>();
+  return <ShelfAccess guest={offline === '1'}><Details /></ShelfAccess>;
+}
+
+function Details() {
+  const { kind, id, offline, selected, options } = useLocalSearchParams<{ kind?: string; id?: string; offline?: string; selected?: string; options?: string }>();
   const guest = offline === '1';
   const { colors } = useLibraryTheme();
   const { contentPadding, contentWidth, cardGap, maxContentWidth, columns, isTablet } = useResponsiveLayout();
@@ -47,6 +54,8 @@ export default function Details() {
   const [data, setData] = useState<{ organization: typeof emptyOrganization; entries: EditorialEntry[]; legacy: Collection[] }>();
   const [failed, setFailed] = useState(false);
   const [form, setForm] = useState<Collection>();
+  const [formSection, setFormSection] = useState<CollectionSection>('info');
+  const [selectedMenu, setSelectedMenu] = useState<Collection>();
   const [edit, setEdit] = useState<Editorial>();
   const [gridPreference, setGridPreference] = useState<boolean>();
   const [menu, setMenu] = useState(false);
@@ -107,6 +116,15 @@ export default function Details() {
   const back = () => router.canGoBack() ? router.back() : router.replace({ pathname: '/library', params: { offline } });
   const collectionsFor = work && allGroups.filter(({ members }) => members.some(({ work: member }) =>
     member === work.key || work.linked && member === 'cloud:' + work.book?.id));
+  const actionCollection = selectedMenu ?? group;
+  const showMenu = menu || !!selectedMenu || (options === '1' && !!group);
+  function closeMenu() {
+    setMenu(false); setSelectedMenu(undefined);
+    if (options === '1') router.setParams({ options: '' });
+  }
+  function editCollection(collection: Collection, section: CollectionSection = 'info') {
+    closeMenu(); setFormSection(section); setForm(collection);
+  }
 
   function read(entry: EditorialEntry, collection = group) {
     const context: ReadingContext | undefined = collection ? { kind: collection.kind, id: collection.id } : undefined;
@@ -116,6 +134,7 @@ export default function Details() {
     router.push({ pathname: '/details', params: { kind: group.kind, id: group.id, offline } });
   }
   function newGroup(kind: Collection['kind']) {
+    setFormSection('info');
     setForm({ id: newLibraryId(), kind, title: '', members: (work?.key ?? selected) ? [{ work: (work?.key ?? selected)! }] : [] });
   }
   async function save(group: Collection) {
@@ -131,9 +150,18 @@ export default function Details() {
   }
   function removeGroup(group: Collection) {
     notify(group.kind === 'series' ? 'Desagrupar série?' : 'Excluir volume?',
-      'As obras e o progresso continuam na biblioteca.', { label: 'Confirmar', run: () => {
-        void changeOrganization(account, (draft) => { draft.groups = draft.groups.filter(({ id }) => id !== group.id); })
-          .then(back).catch(() => notify('Não foi possível remover o agrupamento'));
+      '“' + group.title + '” sairá da estante. As obras, o progresso e as demais coleções serão preservados.',
+      { label: group.kind === 'series' ? 'Desagrupar série' : 'Confirmar exclusão', run: () => {
+        void (async () => {
+          const remoteId = group.id.startsWith('remote-volume:') ? group.id.slice('remote-volume:'.length) : undefined;
+          if (remoteId) {
+            if (!account) throw new Error('Entre na sua conta para excluir este volume.');
+            await deleteCloudVolume(account, remoteId);
+          }
+          const organization = await changeOrganization(account, (draft) => removeCollection(draft, group.id, group.kind));
+          setData((previous) => previous && { ...previous, organization, legacy: previous.legacy.filter(({ id }) => id !== group.id) });
+          if (kind !== 'volumes') back();
+        })().catch((error) => notify('Não foi possível remover o agrupamento', error instanceof Error ? error.message : undefined));
       } });
   }
 
@@ -150,10 +178,7 @@ export default function Details() {
       </View>
       {!list.length && data && <Text style={[libraryType.body, { color: colors.secondary }]}>Escolha obras do seu acervo e defina a ordem de leitura.</Text>}
     </> : editorial ? <>
-      <View style={[s.hero, isTablet && s.heroTall]}>
-        {(editorial.banner || heroCover) && <Image accessible={false} source={{ uri: editorial.banner || heroCover }}
-          resizeMode="cover" blurRadius={editorial.banner ? 0 : 16} style={[StyleSheet.absoluteFill, s.heroImage]} />}
-        <View style={[StyleSheet.absoluteFill, s.heroShade]} />
+      <EditorialBanner uri={editorial.banner || heroCover} frame={editorial.banner ? editorial.bannerFrame : undefined} blur={!editorial.banner} wide={isTablet}>
         <EditorialImage uri={heroCover} size={isTablet ? 'hero-wide' : 'hero'} />
         <View style={s.fill}>
           {group && <Text style={[libraryType.caption, { color: libraryInk.yellow }]}>{group.kind === 'series' ? 'Série' : 'Volume'}</Text>}
@@ -168,7 +193,7 @@ export default function Details() {
             {[editorial.publisher, editorial.date || editorial.year].filter(Boolean).join(' · ')}
           </Text>}
         </View>
-      </View>
+      </EditorialBanner>
       <View style={s.actions}>
         {primary && <LibraryButton label={primary.checkpoint.percent > 0 && primary.checkpoint.percent < 100 ? 'Continuar leitura' : 'Ler'} icon="book-open" onPress={() => read(primary)} />}
         {progress !== undefined && <View style={s.progress}>
@@ -206,9 +231,11 @@ export default function Details() {
           const item = lookup.get(work);
           return item ? [item.checkpoint.percent] : [];
         })) : entry?.checkpoint.percent;
-        return <Pressable accessibilityRole="button" disabled={!entry && !collection}
+        return <View style={{ width: rowWidth }}>
+        <Pressable accessibilityRole="button" disabled={!entry && !collection}
+          onLongPress={collection ? () => setSelectedMenu(collection) : undefined}
           onPress={() => collection ? openGroup(collection) : entry && read(entry)}
-          style={[s.item, { backgroundColor: grid ? colors.background : colors.surface, width: rowWidth }, grid && s.gridItem]}>
+          style={[s.item, { backgroundColor: grid ? colors.background : colors.surface }, grid && s.gridItem]}>
           {grid || art || card?.book?.cover_url ? <CoverArt uri={art} book={card?.book} grid={grid} /> : <BookIcon color={colors.accent} />}
           <View style={[s.fill, grid && s.gridCaption]}>
             <Text numberOfLines={2} style={[libraryType.label, { color: colors.text }]}>{collection?.title ?? entry?.title ?? 'Obra indisponível'}</Text>
@@ -218,9 +245,11 @@ export default function Details() {
                 .filter(Boolean).join(' · ') : ''}</Text>
             {!!progress && <LibraryProgress value={progress} label="Progresso" />}
           </View>
-        </Pressable>;
+        </Pressable>
+        {collection && <LibraryIconButton label={'Opções de ' + collection.title} icon="ellipsis" style={s.rowMenu} onPress={() => setSelectedMenu(collection)} />}
+        </View>;
       }} />
-    {menu && <AppSheet title={group ? 'Opções da coleção' : 'Opções da obra'} visible onClose={() => setMenu(false)}>
+    {showMenu && <AppSheet title={actionCollection ? 'Opções da coleção' : 'Opções da obra'} visible onClose={closeMenu}>
       {catalogReference(editorial?.reference) && <LibraryButton label="Ver ficha na Open Library" icon="external-link" variant="quiet" onPress={() => {
         const url = catalogReference(editorial?.reference);
         if (url) void Linking.openURL(url).catch(() => {});
@@ -236,19 +265,22 @@ export default function Details() {
             label={(collectionsFor?.includes(volume) ? 'Abrir ' : 'Adicionar a ') + volume.title} variant="quiet" onPress={() => {
               setMenu(false);
               if (collectionsFor?.includes(volume)) openGroup(volume);
-              else setForm({ ...volume, members: [...volume.members, { work: work.key }] });
+              else editCollection({ ...volume, members: [...volume.members, { work: work.key }] }, 'works');
             }} />)}
           {collectionsFor?.filter(({ kind }) => kind === 'series').map((series) => <LibraryButton key={series.id}
             label={series.title} variant="quiet" onPress={() => { setMenu(false); openGroup(series); }} />)}
       </>}
-      {group && <>
-        <LibraryButton label={group.kind === 'series' ? 'Editar série' : 'Editar volume'} icon="pencil" variant="secondary"
-          onPress={() => { setMenu(false); setForm(group); }} />
-        {!group.id.startsWith('remote-volume:') && <LibraryButton label={group.kind === 'series' ? 'Desagrupar' : 'Excluir volume'} variant="quiet"
-          onPress={() => { setMenu(false); removeGroup(group); }} />}
+      {actionCollection && <>
+        <LibraryButton label={actionCollection.kind === 'series' ? 'Editar série' : 'Editar volume'} icon="pencil" variant="secondary"
+          onPress={() => editCollection(actionCollection)} />
+        <LibraryButton label="Personalizar" icon="image" variant="quiet" onPress={() => editCollection(actionCollection, 'art')} />
+        <LibraryButton label={actionCollection.kind === 'series' ? 'Organizar edições' : 'Organizar capítulos'} icon="list-ordered"
+          variant="quiet" onPress={() => editCollection(actionCollection, 'works')} />
+        <LibraryButton label={actionCollection.kind === 'series' ? 'Desagrupar' : 'Excluir volume'} variant="danger"
+          onPress={() => { closeMenu(); removeGroup(actionCollection); }} />
       </>}
     </AppSheet>}
-    {!!form && <CollectionForm key={form.id} group={form} entries={entries} close={() => setForm(undefined)} save={save} />}
+    {!!form && <CollectionForm key={form.id} group={form} entries={entries} initialSection={formSection} close={() => setForm(undefined)} save={save} />}
     {!!edit && <WorkEditor initial={edit} close={() => setEdit(undefined)} save={saveWork} />}
   </Screen>;
 }
@@ -257,13 +289,9 @@ const s = StyleSheet.create({
   page: { alignSelf: 'center', width: '100%', paddingTop: 12, paddingBottom: 32 },
   header: { alignItems: 'stretch', gap: 14, paddingBottom: 14 },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
-  hero: { flexDirection: 'row', alignItems: 'flex-end', padding: 16, gap: 14, borderRadius: 13, overflow: 'hidden',
-    backgroundColor: libraryInk.hero, backgroundImage: libraryGradients.hero, minHeight: 214 },
-  heroTall: { minHeight: 300, padding: 26, gap: 20 },
+  rowMenu: { position: 'absolute', top: 3, right: 3 },
   heroTitle: { color: libraryInk.white },
   heroTitleWide: { fontSize: 40, lineHeight: 46 },
-  heroImage: { width: '100%', height: '100%' },
-  heroShade: { backgroundColor: 'rgba(17,18,30,0.58)', backgroundImage: 'linear-gradient(0deg, #161726 0%, rgba(27,25,43,0.15) 100%)' },
   fill: { flex: 1, gap: 4, minWidth: 0 },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 14 },
   progress: { gap: 5, maxWidth: 260, minWidth: 110, flex: 1 },

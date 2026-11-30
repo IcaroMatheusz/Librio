@@ -136,14 +136,31 @@ export async function updateBookCover(book: Book) {
   if (oldPath) await client.storage.from(oldBucket).remove([oldPath]);
 }
 
+const signedCoverCache = new Map<string, { uri: string; expiresAt: number }>();
+const coverRequests = new Map<string, Promise<string | null>>();
+
 export async function getBookCoverUrl(book: Book): Promise<string | null> {
   if (!book.cover_url) return null;
   if (book.cover_url.startsWith('http')) return book.cover_url;
-  const client = requireSupabase();
-  let { data, error } = await client.storage.from('coverarts').createSignedUrl(book.cover_url, 3600);
-  if (error) ({ data, error } = await client.storage.from('books').createSignedUrl(book.cover_url, 3600));
-  if (error || !data) return null;
-  return data.signedUrl;
+  const path = book.cover_url;
+  const key = [book.user_id, book.id, path].join('\0');
+  const saved = signedCoverCache.get(key);
+  if (saved && saved.expiresAt > Date.now()) return saved.uri;
+  const pending = coverRequests.get(key);
+  if (pending) return pending;
+  const request = (async () => {
+    const client = requireSupabase();
+    let { data, error } = await client.storage.from('coverarts').createSignedUrl(path, 3600);
+    if (error) ({ data, error } = await client.storage.from('books').createSignedUrl(path, 3600));
+    if (error || !data) return null;
+    signedCoverCache.delete(key);
+    signedCoverCache.set(key, { uri: data.signedUrl, expiresAt: Date.now() + 50 * 60 * 1000 });
+    if (signedCoverCache.size > 250) signedCoverCache.delete(signedCoverCache.keys().next().value!);
+    return data.signedUrl;
+  })();
+  coverRequests.set(key, request);
+  try { return await request; }
+  finally { coverRequests.delete(key); }
 }
 
 export async function saveBookProgress(bookId: string, progress: number, readAt = Date.now(), expectedUser?: string) {

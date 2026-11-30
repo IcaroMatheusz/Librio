@@ -3,12 +3,12 @@ import { Text, useWindowDimensions, View, type StyleProp, type TextStyle, type V
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LibraryButton, libraryMetrics, libraryType, useLibraryTheme } from '../design/libraryTheme';
-import { responsiveLayout } from '../lib/responsiveLayout';
+import { responsiveLayout, type ShelfDensity } from '../lib/responsiveLayout';
 
-export function useResponsiveLayout() {
-  const { width, height } = useWindowDimensions();
+export function useResponsiveLayout(density?: ShelfDensity) {
+  const { width, height, fontScale } = useWindowDimensions();
   const safe = useSafeAreaInsets();
-  return responsiveLayout(Math.max(0, width - safe.left - safe.right), Math.max(0, height - safe.top - safe.bottom));
+  return responsiveLayout(Math.max(0, width - safe.left - safe.right), Math.max(0, height - safe.top - safe.bottom), density, fontScale);
 }
 
 export function Screen({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {

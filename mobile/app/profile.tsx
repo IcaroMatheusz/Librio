@@ -9,6 +9,7 @@ import { useReaderSettings } from '../src/components/ReaderSettings';
 import { router, useFocusEffect } from 'expo-router';
 import { Action, Heading, Screen, useResponsiveLayout } from '../src/components/atoms';
 import { useFeedback } from '../src/components/AppSheet';
+import { ShelfAccess } from '../src/components/ShelfAccess';
 import { FormField } from '../src/components/AccountForm';
 import { libraryInk, themedStyles, useLibraryTheme } from '../src/design/libraryTheme';
 import { WallpaperHero } from '../src/components/WallpaperHero';
@@ -16,7 +17,11 @@ import { wallpapers } from '../src/config/wallpapers';
 import { changeAvatar, getProfile, saveProfile } from '../src/lib/account';
 import { requireSupabase } from '../src/lib/supabase';
 
-export default function ProfilePage() {
+export default function ProfileRoute() {
+  return <ShelfAccess><ProfilePage /></ShelfAccess>;
+}
+
+function ProfilePage() {
   const s = useStyles();
   const { colors } = useLibraryTheme();
   const reduced = useReducedMotion();

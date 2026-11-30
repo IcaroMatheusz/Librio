@@ -14,7 +14,7 @@ export function makeEditorialEntry(entry: LibraryEntry, organization: Organizati
   const fields = organization.edits[entry.key];
   const editorial = { ...inherited, ...fields };
   const title = fields?.title || entry.local?.title || inherited?.title || entry.title;
-  const author = fields?.author || entry.local?.author || inherited?.author || entry.detail;
+  const author = fields?.author ?? (entry.local?.author || inherited?.author || entry.detail);
   const category = fields?.category ?? entry.category;
   return { ...entry, title, detail: author, category, cover: editorial.cover || entry.cover,
     editorial: { ...editorial, title, author, category, description: editorial.description || entry.book?.description || undefined } };

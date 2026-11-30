@@ -15,6 +15,8 @@ const catalogKey = (userId: string) => `librio:cloud-catalog:v1:${userId}`;
 const syncKey = (userId: string) => `librio:sync-progress:v1:${userId}`;
 const volumeKey = (userId: string, volume: string) => `librio:volume-order:v1:${userId}:${volume}`;
 const volumesKey = (userId: string) => `librio:volume-catalog:v1:${userId}`;
+const removedVolumeKey = (userId: string) => 'librio:removed-volume:v1:' + userId;
+const removedVolumes = new Map<string, Set<string>>();
 const downloads = new Map<string, Promise<File>>();
 const positionWrites = new Map<string, Promise<void>>();
 
@@ -111,6 +113,7 @@ export async function downloadCloudBook(book: Book) {
 
 export async function cloudVolumeOrder(userId: string, volume: string) {
   try {
+    if ((await readRemovedVolumes(userId)).has(volume)) return [];
     const { data, error } = await requireSupabase().from('volume_chapters').select('book_id').eq('volume_id', volume).order('chapter_number');
     if (error) throw error;
     const order = (data ?? []).map((chapter) => chapter.book_id as string);
@@ -125,6 +128,29 @@ export function saveVolumeOrder(userId: string, volume: string, order: string[])
   return AsyncStorage.setItem(volumeKey(userId, volume), JSON.stringify(order));
 }
 
+async function readRemovedVolumes(userId: string) {
+  const remembered = removedVolumes.get(userId);
+  if (remembered) return remembered;
+  const saved = await AsyncStorage.getItem(removedVolumeKey(userId)).then((raw) => JSON.parse(raw ?? '[]')).catch(() => []);
+  if (!removedVolumes.has(userId)) removedVolumes.set(userId, new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : []));
+  return removedVolumes.get(userId)!;
+}
+
+export async function deleteCloudVolume(userId: string, volume: string) {
+  const client = requireSupabase();
+  const { data: { user } } = await client.auth.getUser();
+  if (user?.id !== userId) throw new Error('Entre na sua conta para excluir este volume.');
+  const removed = await readRemovedVolumes(userId);
+  if (removed.has(volume)) return;
+  // A single parent-row operation keeps storage and individual book data outside this action.
+  const { data, error } = await client.from('book_volumes').delete()
+    .eq('id', volume).eq('user_id', userId).select('id').maybeSingle();
+  if (error) throw new Error('O volume continua na sua conta. Confira a conexão e tente novamente.');
+  if (data?.id !== volume) throw new Error('O volume não está disponível para exclusão nesta conta.');
+  removed.add(volume);
+  await AsyncStorage.setItem(removedVolumeKey(userId), JSON.stringify([...removed])).catch(() => {});
+}
+
 export async function saveVolumeCatalog(userId: string, volumes: ShelfVolume[]) {
   await AsyncStorage.multiSet([[volumesKey(userId), JSON.stringify(volumes)],
     ...volumes.map((volume): [string, string] => [volumeKey(userId, volume.id), JSON.stringify(volume.chapters.map((chapter) => chapter.book_id))])]);
@@ -133,7 +159,8 @@ export async function saveVolumeCatalog(userId: string, volumes: ShelfVolume[]) 
 export async function readVolumeCatalog(userId: string): Promise<ShelfVolume[]> {
   try {
     const saved: unknown = JSON.parse(await AsyncStorage.getItem(volumesKey(userId)) ?? '[]');
-    return Array.isArray(saved) ? saved : [];
+    const removed = await readRemovedVolumes(userId);
+    return Array.isArray(saved) ? saved.filter((volume) => !removed.has(volume.id)) : [];
   } catch { return []; }
 }
 
@@ -151,12 +178,15 @@ export async function refreshVolumeCatalog(userId: string) {
     if (failure) throw failure;
     for (const chapter of chapters ?? []) byId.get(chapter.volume_id)?.chapters.push(chapter);
   }
-  await saveVolumeCatalog(userId, volumes);
-  return volumes;
+  const removed = await readRemovedVolumes(userId);
+  const visible = volumes.filter(({ id }) => !removed.has(id));
+  await saveVolumeCatalog(userId, visible);
+  return visible.filter(({ id }) => !removed.has(id));
 }
 
 export async function cachedVolumeOrder(userId: string, volume: string) {
   try {
+    if ((await readRemovedVolumes(userId)).has(volume)) return [];
     const existing: unknown = JSON.parse(await AsyncStorage.getItem(volumeKey(userId, volume)) ?? '[]');
     return Array.isArray(existing) ? existing.filter((id): id is string => typeof id === 'string') : [];
   } catch { return []; }

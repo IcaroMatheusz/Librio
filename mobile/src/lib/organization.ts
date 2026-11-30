@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Book, LocalBook } from './types';
+import type { BannerFrame } from './bannerFraming';
 
 export type Editorial = {
   title?: string; author?: string; publisher?: string; year?: string; description?: string;
   language?: string; isbn?: string; identifier?: string; series?: string; issue?: string; run?: string;
   illustrator?: string; cover?: string; banner?: string; category?: string;
   date?: string; reference?: string;
+  bannerFrame?: BannerFrame;
 };
 export type Member = { work: string; issue?: string };
 export type Collection = Editorial & { id: string; kind: 'series' | 'volume'; title: string; members: Member[]; signature?: string };
@@ -76,6 +78,10 @@ export function saveCollection(data: Organization, group: Collection) {
   const index = data.groups.findIndex(({ id }) => id === group.id);
   if (index < 0) data.groups.push({ ...group, members });
   else data.groups[index] = { ...group, members };
+}
+
+export function removeCollection(data: Organization, id: string, kind: Collection['kind']) {
+  data.groups = data.groups.filter((group) => group.id !== id || group.kind !== kind);
 }
 
 export function aggregateProgress(values: number[]) {

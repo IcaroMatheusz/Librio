@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { Screen, useResponsiveLayout } from '../src/components/atoms';
 import { AppSheet } from '../src/components/AppSheet';
+import { ShelfAccess } from '../src/components/ShelfAccess';
 import { LibraryButton, LibraryProgress, libraryGradients, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { listActivity, localDate, periodLabels, shiftDate, summarizeActivity, type Activity, type Period } from '../src/lib/readingActivity';
 import { getShelfUserId } from '../src/lib/supabase';
@@ -21,7 +22,12 @@ function elapsed(milliseconds: number) {
   return Math.floor(minutes / 60) + ' h' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
 }
 
-export default function Statistics() {
+export default function StatisticsRoute() {
+  const { offline } = useLocalSearchParams<{ offline?: string }>();
+  return <ShelfAccess guest={offline === '1'}><Statistics /></ShelfAccess>;
+}
+
+function Statistics() {
   const { offline } = useLocalSearchParams<{ offline?: string }>();
   const { colors } = useLibraryTheme();
   const { contentPadding, maxContentWidth, isTablet } = useResponsiveLayout();

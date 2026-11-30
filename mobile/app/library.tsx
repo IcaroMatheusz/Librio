@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { ActivityIndicator, FlatList, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 import type { Directory, File } from 'expo-file-system';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useResponsiveLayout } from '../src/components/atoms';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { LibraryMasthead, LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
 import { LibrarySheets, useLibraryFeedback, type LibrarySheet } from '../src/components/LibrarySheets';
-import { LibraryButton, LibraryIconButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { LibraryButton, LibraryIconButton, LibraryProgress, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { getCloudStorage, getProfile, type StorageInfo } from '../src/lib/account';
 import { getBookCoverUrl, pickAndUploadBook, uploadBook } from '../src/lib/library';
 import {
@@ -26,33 +26,45 @@ import { cloudProgressKey, hideFromResume, readCheckpoints, recordReading, type 
 import { downloadCloudBook, flushCloudPosition, readCloudCatalog, readSyncPreference,
   refreshCloudCatalog, retryCloudProgress, saveSyncPreference } from '../src/lib/cloudShelf';
 import { getShelfUserId } from '../src/lib/supabase';
-import { defaultLibraryFilters, filterLibrary, hasCloudLink, hasReadingPosition, latestCheckpoint, readingStatus,
+import { defaultLibraryFilters, hasCloudLink, hasReadingPosition, latestCheckpoint, readingStatus,
   type LibraryEntry, type LibraryFilters, type ReadingFilter } from '../src/lib/libraryEntries';
 import { AppSheet } from '../src/components/AppSheet';
+import { ShelfAccess } from '../src/components/ShelfAccess';
 import { SegmentControl } from '../src/components/SegmentControl';
+import { BannerArt } from '../src/components/EditorialBanner';
+import { BatchMetadata } from '../src/components/BatchMetadata';
+import { indexCollections, shelfTiles, type ShelfTile } from '../src/lib/shelfGrouping';
+import type { ShelfDensity } from '../src/lib/responsiveLayout';
 import { CollectionForm, SuggestionReview } from '../src/components/EditorialForms';
 import { editionLookup, entryIdentity, exactCopies, loadEditorialShelf, makeEditorialEntry, readingTarget, type EditorialEntry } from '../src/lib/editorialShelf';
 import { aggregateProgress, changeOrganization, emptyOrganization, newLibraryId, readOrganization, saveCollection, type Collection, type Editorial } from '../src/lib/organization';
 import { compareIssues, editorialSearch, suggestSeries, type SeriesSuggestion } from '../src/lib/seriesSuggestions';
 import { readVolumeCatalog, refreshVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
 
-type Tile = { entry: LibraryEntry; group?: Collection };
-type Row = { key: string; entries: Tile[] };
+type Row = { key: string; entries: ShelfTile[] };
+const densityKey = 'librio:shelf-density:v1';
+const densityOptions = [{ value: 'comfortable', label: 'Espaçosa' }, { value: 'auto', label: 'Automática' }, { value: 'compact', label: 'Compacta' }] as const;
 type PendingRar = { file: File; folder: Directory; done: (uri?: string) => void };
 const readingFilters: { value: ReadingFilter; label: string }[] = [
   { value: 'all', label: 'Todas' }, { value: 'reading', label: 'Lendo' },
   { value: 'completed', label: 'Concluídas' }, { value: 'unstarted', label: 'Não iniciadas' },
 ];
 
-export default function Library() {
+export default function LibraryRoute() {
+  const { offline } = useLocalSearchParams<{ offline?: string }>();
+  return <ShelfAccess guest={offline === '1'}><Library /></ShelfAccess>;
+}
+
+function Library() {
 
   const { colors } = useLibraryTheme();
-  const reducedMotion = useReducedMotion();
   const [sheet, setSheet] = useState<LibrarySheet | null>(null);
   const { notify, notice, dismissNotice } = useLibraryFeedback();
   const { offline, settings, manage } = useLocalSearchParams<{ offline?: string; settings?: string; manage?: string }>();
   const guest = offline === '1';
-  const { cardWidth, contentWidth, columns, contentPadding, cardGap, maxContentWidth, isTablet, height } = useResponsiveLayout();
+  const [density, setDensity] = useState<ShelfDensity>('auto');
+  const densityChanged = useRef(false);
+  const { cardWidth, contentWidth, columns, contentPadding, cardGap, maxContentWidth, isTablet, height } = useResponsiveLayout(density);
   const [books, setBooks] = useState<Book[]>([]);
   const [userId, setUserId] = useState<string>();
   const [local, setLocal] = useState<LocalBook[]>([]);
@@ -75,6 +87,8 @@ export default function Library() {
   const [grouped, setGrouped] = useState(true);
   const [newSeries, setNewSeries] = useState<Collection>();
   const [organizing, setOrganizing] = useState(false);
+  const [selection, setSelection] = useState<Set<string>>();
+  const [batchOpen, setBatchOpen] = useState(false);
   const [review, setReview] = useState<{ entries: EditorialEntry[]; suggestions: SeriesSuggestion[]; imported?: ReadonlySet<string> }>();
   const [importing, setImporting] = useState<{ message: string; controller: AbortController }>();
   const [busy, setBusy] = useState(false);
@@ -92,6 +106,19 @@ export default function Library() {
   const resumeRail = useRef<ComponentRef<typeof ScrollView>>(null);
   const resumeOffset = useRef(0);
   const resumeViewport = useRef(0);
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem(densityKey).then((value) => {
+      if (active && !densityChanged.current && (value === 'comfortable' || value === 'compact')) setDensity(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  function changeDensity(value: ShelfDensity) {
+    densityChanged.current = true;
+    setDensity(value);
+    void AsyncStorage.setItem(densityKey, value).catch(() => notify('Densidade não salva', 'A escolha vale enquanto esta tela estiver aberta.'));
+  }
 
   const load = useCallback(async () => {
     const request = ++loadRequest.current;
@@ -118,7 +145,11 @@ export default function Library() {
           setLegacyVolumes(account ? { owner: account, data: volumes } : undefined);
         }
       })
-      .catch(() => { if (current()) notify('Organização indisponível', 'Seu acervo continua acessível.'); });
+      .catch(() => {
+        if (!current()) return;
+        setOrganization((previous) => previous?.owner === account && previous ? previous : { owner: account, data: emptyOrganization });
+        notify('Organização indisponível', 'Seu acervo continua acessível.');
+      });
     const loadLocal = readRememberedLocalFiles(account).then(async (items) => {
       await loadHistory(items.map(localProgressKey));
       if (current()) setLocal(items);
@@ -186,7 +217,8 @@ export default function Library() {
         return !cover && !!getLocalFile(book);
       } catch { return false; }
     });
-    setLocalCovers(available);
+    setLocalCovers((previous) => Object.keys(previous).length === Object.keys(available).length &&
+      Object.entries(available).every(([key, value]) => previous[key] === value) ? previous : available);
     const rarFallback = (file: File, folder: Directory, signal: AbortSignal) => new Promise<string | undefined>((resolve) => {
       if (signal.aborted || Platform.OS === 'web') { resolve(undefined); return; }
       const abort = () => finish();
@@ -321,40 +353,6 @@ export default function Library() {
       },
     }, organization);
   }), [copies, covers, history, localCovers, organization, progress, syncProgress]);
-  const { tiles, memberships, lookup } = useMemo(() => {
-    const lookup = editionLookup(entries);
-    const memberships = new Map<string, { group: Collection; issue?: string }>();
-    for (const group of organization.groups) {
-      if (group.kind !== 'series') continue;
-      for (const member of group.members) {
-        const edition = lookup.get(member.work);
-        if (edition) memberships.set(edition.key, { group, issue: member.issue });
-      }
-    }
-    const labels = (entry: EditorialEntry) => [entry.editorial.publisher, entry.editorial.description, entry.editorial.issue,
-      entry.editorial.series, memberships.get(entry.key)?.group.title, memberships.get(entry.key)?.issue];
-    const filtered = filterLibrary(entries, query, reading, filters, labels);
-    const shown = new Set<string>();
-    const tiles: Tile[] = [];
-    for (const entry of filtered) {
-      const membership = memberships.get(entry.key);
-      if ((filters.grouping === 'individual' && membership) || (filters.grouping === 'series' && !membership)) continue;
-      const term = editorialSearch(query);
-      const editionQuery = term && membership && !editorialSearch(membership.group.title).includes(term);
-      if (!grouped || !membership || editionQuery) {
-        tiles.push({ entry });
-      } else if (!shown.has(membership.group.id)) {
-        const { group } = membership;
-        shown.add(group.id);
-        const works = group.members.flatMap(({ work }) => lookup.get(work) ? [lookup.get(work)!] : []);
-        tiles.push({ group, entry: { ...entry, key: group.id, title: group.title, format: 'Série', local: undefined,
-          cover: group.cover || works.find(({ cover }) => cover)?.cover,
-          offline: works.every(({ offline }) => offline), detail: group.members.length + ' edições no acervo',
-          checkpoint: { percent: aggregateProgress(works.map(({ checkpoint }) => checkpoint.percent)) ?? 0 } } });
-      }
-    }
-    return { tiles, memberships, lookup };
-  }, [entries, filters, grouped, organization, query, reading]);
   const volumes = useMemo(() => {
     const current = organization.groups.filter(({ kind }) => kind === 'volume');
     const ids = new Set(current.map(({ id }) => id));
@@ -364,6 +362,12 @@ export default function Library() {
         members: volume.chapters.map(({ book_id }) => ({ work: 'cloud:' + book_id })) }];
     })];
   }, [legacyVolumes, organization]);
+  const collectionIndex = useMemo(() => indexCollections(entries, organization.groups, volumes), [entries, organization.groups, volumes]);
+  const { lookup, memberships } = collectionIndex;
+  const selecting = selection !== undefined;
+  const tiles = useMemo(() => shelfTiles(entries, collectionIndex, query, reading,
+    selecting ? { ...filters, grouping: 'all' } : filters, grouped && !selecting),
+  [entries, collectionIndex, filters, grouped, query, reading, selecting]);
   const matchedVolumes = volumes.filter((volume) => editorialSearch(volume.title).includes(editorialSearch(query)));
   const managed = manage ? lookup.get(manage) : undefined;
   const visibleSheet = sheet ?? (managed ? { kind: 'work', entry: managed } as const
@@ -415,8 +419,26 @@ export default function Library() {
       entry.book && fromResume && !last ? entry.checkpoint.volumeId : undefined, remote) });
   }
 
-  function details(kind: string, id?: string) {
-    router.push({ pathname: '/details', params: { kind, id, offline } });
+  function details(kind: string, id?: string, options?: string) {
+    router.push({ pathname: '/details', params: { kind, id, offline, options } });
+  }
+
+  function toggleSelection(key: string) {
+    setSelection((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  async function updateSelection(patch: Editorial) {
+    const data = await changeOrganization(userId, (draft) => {
+      for (const key of selection ?? []) {
+        if (lookup.has(key)) draft.edits[key] = { ...draft.edits[key], ...patch };
+      }
+    });
+    setOrganization({ owner: userId, data });
+    setSelection(undefined);
   }
 
   useEffect(() => {
@@ -477,7 +499,7 @@ export default function Library() {
     return filters[filter] !== defaultLibraryFilters[filter];
   });
   const searching = !!query.trim() || reading !== 'all' || advanced;
-  const loading = !localLoaded || (!guest && !cloudLoaded && !entries.length);
+  const loading = !localLoaded || !organizationState || organizationState.owner !== userId || (!guest && !cloudLoaded && !entries.length);
 
   return (
     <SafeAreaView style={[s.flex, { backgroundColor: colors.background }]}>
@@ -487,8 +509,9 @@ export default function Library() {
         renderScrollComponent={props => <FormScrollView {...props} />}
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews={false}
+        maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
         contentContainerStyle={[s.list, { paddingHorizontal: contentPadding, maxWidth: maxContentWidth }]}
-        data={rows}
+        data={loading ? [] : rows}
         keyExtractor={(entry) => entry.key}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.accent} colors={[colors.accent]} onRefresh={() => {
           setRefreshing(true);
@@ -544,25 +567,36 @@ export default function Library() {
                 <LibraryButton label={volumes.length ? 'Ver todos' : 'Criar volume'} icon={volumes.length ? 'library-big' : 'plus'}
                   variant="quiet" onPress={() => details('volumes')} />
               </View>
-              {matchedVolumes.slice(0, query.trim() ? 12 : 4).map((volume) => {
-                const items = volume.members.flatMap(({ work }) => lookup.get(work) ? [lookup.get(work)!] : []);
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}
+                accessibilityLabel="Carrossel de volumes">
+              {matchedVolumes.map((volume) => {
+                const items = [...new Set(volume.members.map(({ work }) => lookup.get(work)).filter((item) => item !== undefined))];
                 const percent = aggregateProgress(items.map(({ checkpoint }) => checkpoint.percent));
-                const cover = volume.cover || volume.banner || items[0]?.cover;
-                return <Pressable key={volume.id} accessibilityRole="button" onPress={() => details('volume', volume.id)}
-                  style={[s.volumeRow, { backgroundColor: colors.surface }]}>
-                  {cover ? <Image source={{ uri: cover }} style={s.volumeArt} /> : <Lucide name="library-big" color={colors.accent} size={22} />}
-                  <View style={s.flex}><Text style={[libraryType.label, { color: colors.text }]}>{volume.title}</Text>
-                    <Text style={[libraryType.caption, { color: colors.secondary }]}>
-                      {volume.members.length} capítulos{percent !== undefined ? ' · ' + percent + '% lido' : ''}
-                    </Text></View>
-                </Pressable>;
+                const cover = volume.banner || volume.cover || items.find((item) => item.cover)?.cover;
+                return <View key={volume.id} style={[s.volumeCard, { width: Math.min(contentWidth, isTablet ? 210 : 178) }]}>
+                  <BannerArt uri={cover} frame={volume.banner ? volume.bannerFrame : undefined} />
+                  <Pressable accessibilityRole="button" accessibilityLabel={volume.title} style={s.volumeLink}
+                    onPress={() => details('volume', volume.id)} onLongPress={() => details('volume', volume.id, '1')}>
+                    <Text numberOfLines={1} style={[libraryType.label, { color: libraryInk.white }]}>{volume.title}</Text>
+                    <Text style={[libraryType.caption, { color: libraryInk.softOnHero }]}>
+                      {volume.members.length} {volume.members.length === 1 ? 'capítulo' : 'capítulos'}{percent !== undefined ? ' · ' + percent + '% lido' : ''}
+                    </Text>
+                    {percent !== undefined && <LibraryProgress value={percent} label={'Progresso de ' + volume.title}
+                      color={libraryInk.yellow} trackColor="rgba(255,255,255,0.25)" />}
+                  </Pressable>
+                  <LibraryIconButton label={'Opções de ' + volume.title} icon="ellipsis" color={libraryInk.white}
+                    style={s.volumeMenu} onPress={() => details('volume', volume.id, '1')} />
+                </View>;
               })}
+              </ScrollView>
             </View>}
             <View style={s.group}>
               <View style={s.sectionRow}>
                 <Text accessibilityRole="header" style={[s.flex, libraryType.section, { color: colors.text }]}>Meu acervo</Text>
-                <LibraryButton label="Adicionar obra" icon="plus" disabled={busy} onPress={() => setSheet({ kind: 'add' })} />
-                {entries.length > 0 && <LibraryIconButton icon="ellipsis" label="Organizar acervo" onPress={() => setOrganizing(true)} />}
+                {selecting ? <LibraryButton label="Sair da seleção" variant="quiet" onPress={() => setSelection(undefined)} /> : <>
+                  <LibraryButton label="Adicionar obra" icon="plus" disabled={busy} onPress={() => setSheet({ kind: 'add' })} />
+                  {entries.length > 0 && <LibraryIconButton icon="ellipsis" label="Organizar acervo" onPress={() => setOrganizing(true)} />}
+                </>}
               </View>
               <View style={s.controls}>
                 <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -571,14 +605,16 @@ export default function Library() {
                     placeholderTextColor={colors.muted} selectionColor={colors.accent} underlineColorAndroid="transparent"
                     style={[s.input, { color: colors.text }]} value={query} onChangeText={setQuery} returnKeyType="search" />
                   {!!query && <LibraryIconButton icon="x" label="Limpar busca" onPress={() => setQuery('')} />}
+                  <LibraryIconButton icon="sliders-horizontal" label={advanced ? 'Filtros ativos' : 'Filtrar e ordenar'}
+                    color={advanced ? colors.accent : colors.secondary} onPress={() => setSheet({ kind: 'filters' })} />
                 </View>
-                <LibraryButton icon="sliders-horizontal" label={advanced ? 'Filtros ativos' : 'Filtrar e ordenar'}
-                  variant="secondary" onPress={() => setSheet({ kind: 'filters' })} />
               </View>
               <View style={s.controls}>
-                <SegmentControl label="Visualização do acervo" value={grouped ? 'grouped' : 'files'}
+                {!selecting && <SegmentControl label="Visualização do acervo" value={grouped ? 'grouped' : 'files'}
                   options={[{ value: 'grouped', label: 'Agrupado' }, { value: 'files', label: 'Arquivos' }]}
-                  onChange={(view) => setGrouped(view === 'grouped')} stretch />
+                  onChange={(view) => setGrouped(view === 'grouped')} stretch />}
+                {selecting && <LibraryButton label={'Editar selecionadas (' + selection.size + ')'} icon="pencil"
+                  disabled={!selection.size} onPress={() => setBatchOpen(true)} />}
                 <SegmentControl label="Estado da leitura" value={reading} options={readingFilters} onChange={setReading} stretch />
               </View>
               {advanced && <View style={s.activeFilters}>
@@ -599,17 +635,20 @@ export default function Library() {
           </View>
         ) : query.trim() && matchedVolumes.length ? undefined : <View style={[s.empty, { backgroundColor: colors.surface }]}>
           <Lucide name={searching ? 'search' : 'book-open'} color={colors.accent} size={26} />
-          <Text style={[libraryType.section, { color: colors.text }]}>{searching ? 'Nenhum resultado' : 'Estante vazia'}</Text>
-          <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{searching ? 'Tente outro termo ou ajuste os filtros.' : cloudError && userId
+          <Text style={[libraryType.section, { color: colors.text }]}>{searching ? 'Nenhum resultado' : entries.length ? 'Obras nos volumes' : 'Estante vazia'}</Text>
+          <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{searching ? 'Tente outro termo ou ajuste os filtros.'
+            : entries.length ? 'Abra um volume ou veja todos os arquivos.'
+            : cloudError && userId
             ? 'Adicione um arquivo para ler offline. Quando se conectar, puxe para atualizar a estante.'
             : 'Adicione um PDF, EPUB, CBR ou CBZ para começar.'}</Text>
         </View>}
         renderItem={({ item: row }) => (
-          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(150)} style={[s.grid, { gap: cardGap }]}>
+          <View style={[s.grid, { gap: cardGap }]}>
             {row.entries.map(({ entry, group }) => <LibraryBookCard key={entry.key} book={entry} width={cardWidth} progress={entry.checkpoint.percent}
-              openLabel="Abrir" read={() => group ? details('series', group.id) : filters.category ? read(entry) : details('work', entry.key)}
+              openLabel="Abrir" selected={selection?.has(entry.key)}
+              read={() => selecting ? toggleSelection(entry.key) : group ? details('series', group.id) : filters.category ? read(entry) : details('work', entry.key)}
               edit={() => group ? details('series', group.id) : setSheet({ kind: 'work', entry })} />)}
-          </Animated.View>
+          </View>
         )}
       />
       <LibrarySheets sheet={visibleSheet} onClose={closeSheet} onOpen={setSheet} folders={folders}
@@ -636,6 +675,11 @@ export default function Library() {
       </AppSheet>}
       {review && <SuggestionReview {...review} close={() => setReview(undefined)} save={confirmSuggestions} />}
       {organizing && <AppSheet title="Organizar acervo" visible onClose={() => setOrganizing(false)}>
+        <Text style={[libraryType.label, { color: colors.text }]}>Densidade da grade</Text>
+        <SegmentControl label="Densidade da grade" value={density} options={densityOptions} onChange={changeDensity} stretch />
+        <LibraryButton label="Selecionar obras" icon="square-check" variant="secondary" onPress={() => {
+          setOrganizing(false); setSelection(new Set());
+        }} />
         <LibraryButton label="Criar série" icon="plus" variant="secondary" onPress={() => {
           setOrganizing(false); setNewSeries({ id: newLibraryId(), title: '', kind: 'series', members: [] });
         }} />
@@ -643,6 +687,7 @@ export default function Library() {
           setOrganizing(false); void reviewMatches(userId).catch(() => notify('Não foi possível verificar séries', 'Tente novamente.'));
         }} />
       </AppSheet>}
+      {batchOpen && selection && <BatchMetadata count={selection.size} close={() => setBatchOpen(false)} save={updateSelection} />}
       {newSeries && <CollectionForm group={newSeries} entries={entries} close={() => setNewSeries(undefined)}
         save={(group) => changeOrganization(userId, (data) => saveCollection(data, group))
           .then((data) => setOrganization({ owner: userId, data }))} />}
@@ -651,8 +696,9 @@ export default function Library() {
 }
 
 const s = StyleSheet.create({
-  volumeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, padding: 9, borderRadius: 10 },
-  volumeArt: { width: 38, height: 44, borderRadius: 4 },
+  volumeCard: { minHeight: 112, borderRadius: 11, overflow: 'hidden', backgroundColor: libraryInk.hero },
+  volumeLink: { flex: 1, justifyContent: 'flex-end', padding: 10, paddingTop: 38, gap: 4 },
+  volumeMenu: { position: 'absolute', right: 0, top: 0 },
   flex: { flex: 1 },
   list: { width: '100%', alignSelf: 'center', paddingTop: 4, paddingBottom: 32 },
   header: { gap: 15, paddingBottom: 14 },

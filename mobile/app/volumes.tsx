@@ -3,6 +3,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Badge, BookIcon, Heading, Screen, Surface, useResponsiveLayout } from '../src/components/atoms';
 import { AppSheet, useFeedback } from '../src/components/AppSheet';
+import { ShelfAccess } from '../src/components/ShelfAccess';
 import { FormField } from '../src/components/AccountForm';
 import { LoadingIndicator } from '../src/components/Loading';
 import { LibraryButton, LibraryIconButton, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
@@ -14,7 +15,11 @@ import type { Book } from '../src/lib/types';
 import { WallpaperHero } from '../src/components/WallpaperHero';
 import { wallpapers } from '../src/config/wallpapers';
 
-export default function Volumes() {
+export default function VolumesRoute() {
+  return <ShelfAccess><Volumes /></ShelfAccess>;
+}
+
+function Volumes() {
   const { book } = useLocalSearchParams<{ book?: string }>();
   const { isTablet, isLargeTablet, height, contentPadding, contentWidth, maxContentWidth } = useResponsiveLayout();
 
@@ -134,22 +139,6 @@ export default function Volumes() {
     }
   }
 
-  async function remove(volume: ShelfVolume) {
-    if (volume.chapters.length) {
-      notify(
-        'Volume com obras vinculadas',
-        'Para remover este volume, primeiro exclua as obras dos capítulos na biblioteca.'
-      );
-      return;
-    }
-    const { error } = await requireSupabase()
-      .from('book_volumes')
-      .delete()
-      .eq('id', volume.id);
-    if (error) notify('Não foi possível excluir', error.message);
-    else void load();
-  }
-
   const back = () => router.canGoBack() ? router.back() : router.replace('/library');
   const closeForm = () => { if (!busy) setCreating(false); };
   const shown = book ? volumes.filter((volume) => volume.chapters.some((chapter) => chapter.book_id === book)) : volumes;
@@ -187,9 +176,8 @@ export default function Volumes() {
               <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>{volume.title}</Text>
               <Text style={[libraryType.caption, { color: colors.muted }]}>{[volume.author, volume.chapters.length === 1 ? '1 capítulo' : volume.chapters.length + ' capítulos'].filter(Boolean).join(' · ')}</Text>
             </View>
-            <LibraryIconButton icon="trash-2" label={`Excluir ${volume.title}`} onPress={() => volume.chapters.length
-              ? void remove(volume)
-              : notify('Excluir volume?', `“${volume.title}” será removido da sua coleção.`, { label: 'Excluir', run: () => void remove(volume) })} />
+            <LibraryIconButton icon="ellipsis" label={'Opções de ' + volume.title} onPress={() =>
+              router.push({ pathname: '/details', params: { kind: 'volume', id: 'remote-volume:' + volume.id, options: '1' } })} />
           </View>
           {volume.chapters.map(chapter => {
             const book = books.find(b => b.id === chapter.book_id);

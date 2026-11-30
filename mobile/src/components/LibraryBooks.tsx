@@ -45,23 +45,27 @@ function availability(book: BookArt) {
   return { icon: 'circle-alert' as const, label: 'Arquivo indisponível' };
 }
 
-export function LibraryBookCard({ book, width, progress, read, edit, openLabel = 'Ler' }: {
+export function LibraryBookCard({ book, width, progress, read, edit, openLabel = 'Ler', selected }: {
   book: BookArt; width: number; progress?: number; read: () => void; edit: () => void;
-  openLabel?: string;
+  openLabel?: string; selected?: boolean;
 }) {
   const { colors } = useLibraryTheme();
   const status = availability(book);
   return (
     <View style={{ width }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${openLabel} ${book.title}`} accessibilityHint={`${status.label}. Mantenha pressionado para ver opções`}
-        onPress={read} onLongPress={() => { nativeMedia?.contextMenuHaptic?.(); edit(); }}
+      <Pressable accessibilityRole={selected === undefined ? 'button' : 'checkbox'} aria-checked={selected}
+        accessibilityState={selected === undefined ? undefined : { checked: selected }}
+        accessibilityLabel={selected === undefined ? openLabel + ' ' + book.title : book.title}
+        accessibilityHint={selected === undefined ? status.label + '. Mantenha pressionado para ver opções' : undefined}
+        onPress={read} onLongPress={selected === undefined ? () => { nativeMedia?.contextMenuHaptic?.(); edit(); } : undefined}
         style={({ pressed }) => [s.thumbnail, { backgroundColor: colors.inset }, pressed && s.pressed]}>
         <Cover uri={book.cover} title={book.title} />
         <View style={[s.format, { backgroundColor: libraryInk.formatBackdrop }]}>
           <Text style={[s.formatText, { color: libraryInk.white }]}>{book.format.toUpperCase()}</Text>
         </View>
         <View accessible={false} style={[s.availability, { backgroundColor: libraryInk.formatBackdrop }]}>
-          <Lucide name={status.icon} size={14} color={libraryInk.white} accessible={false} />
+          <Lucide name={selected === undefined ? status.icon : selected ? 'square-check' : 'square'}
+            size={selected === undefined ? 14 : 20} color={selected ? libraryInk.yellow : libraryInk.white} accessible={false} />
         </View>
       </Pressable>
       <View style={s.caption}>
@@ -69,7 +73,7 @@ export function LibraryBookCard({ book, width, progress, read, edit, openLabel =
           <Text numberOfLines={2} style={[s.bookTitle, { color: colors.text }]}>{book.title}</Text>
           {!!book.detail && <Text numberOfLines={1} style={[s.detail, { color: colors.muted }]}>{book.detail}</Text>}
         </Pressable>
-        <LibraryIconButton icon="ellipsis" label={`Opções de ${book.title}`} onPress={edit} size={17} />
+        {selected === undefined && <LibraryIconButton icon="ellipsis" label={`Opções de ${book.title}`} onPress={edit} size={17} />}
       </View>
       {!!progress && <LibraryProgress value={progress} label={`Progresso de ${book.title}`} />}
     </View>
