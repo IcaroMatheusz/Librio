@@ -7,7 +7,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { LibraryButton, LibraryIconButton, LibraryProgress, libraryMetrics, libraryType, useLibraryTheme, type LibraryIcon } from '../design/libraryTheme';
 import { formatBytes, type StorageInfo } from '../lib/account';
 import { removeBook, updateBook, updateBookCover } from '../lib/library';
-import { changeLocalCategory, changeLocalCover, localCategory, localTitle, removeLocalSelection, removeManagedLocalCopy,
+import { changeLocalCategory, changeLocalCover, localCategory, localTitle, removeLocalSelection, removeManagedLocalCopy, retireLocalWork,
   renameLocalCategory, restoreLocalCover, updateLocalInfo } from '../lib/local';
 import { supportedFormats, type Book, type LocalBook } from '../lib/types';
 import type { AppUpdate } from '../lib/updates';
@@ -115,6 +115,20 @@ export function LibrarySheets({ sheet, onClose, onOpen, folders, cover, update, 
     });
   }
 
+  function confirmWorkRemoval(entry: LibraryEntry) {
+    const { book, local } = entry;
+    if (book && book.user_id !== account) return;
+    setConfirmation({
+      title: 'Excluir obra?', label: 'Excluir obra',
+      message: 'A obra sairá do acervo. As cópias gerenciadas pelo Librio serão excluídas. Arquivos de origem e histórico de leitura serão preservados.',
+      action: async () => {
+        if (book) await removeBook(book);
+        if (local) await retireLocalWork(local);
+        onClose();
+      },
+    });
+  }
+
   const closeLabel = sheet?.kind === 'preferences' && !overlay ? 'Fechar preferências' : 'Fechar';
   const editing = sheet?.kind === 'local' || sheet?.kind === 'cloud';
   const bookCover = sheet?.kind === 'work' ? sheet.entry.cover : editing ? cover ?? sheet.cover : undefined;
@@ -186,7 +200,7 @@ export function LibrarySheets({ sheet, onClose, onOpen, folders, cover, update, 
                 {sheet?.kind === 'work' && <WorkMenu entry={sheet.entry} busy={busy} account={account}
                   onRead={onRead} onVolume={onVolume} onEdit={onOpen} onUpload={onUpload} onPin={onPin}
                   onRemoveOffline={confirmLocalCopyRemoval}
-                  onRemoveShelf={(entry) => { if (entry.local) removeLocal({ uri: entry.local.uri }, entry.title); }} />}
+                  onRemoveShelf={confirmWorkRemoval} />}
                 {sheet?.kind === 'folders' && (
                   <>
                     {folders.size === 0 && <Text style={[s.message, { color: colors.secondary }]}>As pastas importadas aparecerão aqui.</Text>}
@@ -275,7 +289,7 @@ function WorkMenu({ entry, busy, account, onRead, onVolume, onEdit, onUpload, on
         description="Salve uma cópia para ler sem internet." disabled={busy} onPress={() => onPin(entry)} />}
       {book && local && entry.offline && entry.linked && <MenuRow label="Remover cópia local" icon="smartphone"
         description="A cópia na nuvem continua disponível." disabled={busy} onPress={() => onRemoveOffline(entry)} />}
-      {local && (!book || !entry.linked) && <MenuRow label={book ? 'Retirar entrada local do acervo' : 'Remover do acervo'}
+      {(local || book) && <MenuRow label="Excluir obra do acervo"
         icon="book-minus" danger disabled={busy} onPress={() => onRemoveShelf(entry)} />}
     </RowGroup>
   );
@@ -302,6 +316,9 @@ function FilterEditor({ initial, categories, account, onApply, onCategory }: {
       <FilterChoices label="Formato" value={filters.format} options={[
         { value: 'all', label: 'Todos os formatos' }, ...supportedFormats.map((format) => ({ value: format, label: format.toUpperCase() })),
       ]} select={(format) => setFilters({ ...filters, format })} />
+      <FilterChoices label="Agrupamento" value={filters.grouping} options={[
+        { value: 'all', label: 'Todos' }, { value: 'series', label: 'Séries' }, { value: 'individual', label: 'Obras independentes' },
+      ]} select={(grouping) => setFilters({ ...filters, grouping })} />
       <View style={s.switchRow}>
         <Text style={[s.rowLabel, s.grow, { color: colors.text }]}>Somente disponíveis offline</Text>
         <Switch accessibilityLabel="Somente disponíveis offline" value={filters.offline}

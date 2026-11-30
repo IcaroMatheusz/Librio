@@ -4,7 +4,7 @@ import type { Book, LocalBook } from './types';
 export type Editorial = {
   title?: string; author?: string; publisher?: string; year?: string; description?: string;
   language?: string; isbn?: string; identifier?: string; series?: string; issue?: string; run?: string;
-  illustrator?: string; cover?: string; banner?: string;
+  illustrator?: string; cover?: string; banner?: string; category?: string;
 };
 export type Member = { work: string; issue?: string };
 export type Collection = Editorial & { id: string; kind: 'series' | 'volume'; title: string; members: Member[]; signature?: string };
@@ -20,8 +20,18 @@ export function newLibraryId() {
 }
 
 export function workId(local?: LocalBook, cloud?: Book) {
-  if (local?.catalogId && !local.cloud?.downloaded) return 'device:' + local.catalogId;
-  if (local && !local.cloud?.downloaded) return 'legacy:' + (local.sourceUri ?? local.uri);
+  if (local?.catalogId) return 'device:' + local.catalogId;
+  if (local && !local.cloud?.downloaded) {
+    const original = local.sourceUri ?? local.uri;
+    let first = 0x811c9dc5;
+    let second = 0x243f6a88;
+    for (let index = 0; index < original.length; index += 1) {
+      const code = original.charCodeAt(index);
+      first = Math.imul(first ^ code, 0x01000193);
+      second = Math.imul(second ^ code, 0x5bd1e995);
+    }
+    return 'legacy:' + (first >>> 0).toString(36) + '-' + (second >>> 0).toString(36);
+  }
   if (cloud) return 'cloud:' + cloud.id;
   return local?.cloud ? 'cloud:' + local.cloud.id : '';
 }

@@ -1,8 +1,9 @@
 import type { Collection, Editorial, Member } from './organization';
 
-type Candidate = { id: string; title: string; format: string; filename?: string; metadata?: Editorial };
-type Evidence = { name: string; issue: string; signature: string; identity: string; source: 'metadata' | 'filename' };
-export type SeriesSuggestion = { title: string; signature: string; members: Member[]; id?: string; source: 'metadata' | 'filename' };
+type Candidate = { id: string; title: string; format: string; filename?: string; folder?: string; metadata?: Editorial };
+type SuggestionSource = 'metadata' | 'filename' | 'folder';
+type Evidence = { name: string; issue: string; signature: string; source: SuggestionSource };
+export type SeriesSuggestion = { title: string; signature: string; members: Member[]; id?: string; source: SuggestionSource };
 
 export function editorialSearch(value: string) {
   return value.normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -10,21 +11,32 @@ export function editorialSearch(value: string) {
 
 const numbered = /^(.*?)[\s_.–—-]*(?:#\s*|(?:issue|edi[cç][aã]o|cap[ií]tulo|chapter|ch\.?|vol\.?|volume|tomo)[\s_.#-]+)(\d+(?:[.,]\d+)?)(?:\s*[-–—:]\s*.+)?$/iu;
 const sequenceNumber = /^\d+(?:[.,]\d+)?$/;
+const special = /^(.*?)[\s_.–—-]+((?:anual|annual|especial|special|extra)(?:\s*#?\s*\d+)?)$/iu;
 
 export function seriesEvidence(candidate: Candidate): Evidence | undefined {
   const metadata = candidate.metadata;
   const filename = candidate.filename?.replace(/\.(?:pdf|epub|cbr|cbz)$/i, '') || candidate.title;
-  const parsed = filename.replaceAll('_', ' ').match(numbered) ?? candidate.title.match(numbered);
-  const name = metadata?.series?.trim() || parsed?.[1].trim().replace(/[\s._-]+$/, '');
-  const issue = metadata?.issue?.trim() || parsed?.[2];
-  if (!name || !issue || !sequenceNumber.test(issue)) return;
-  const identity = [editorialSearch(name), editorialSearch(metadata?.run ?? ''),
-    editorialSearch(metadata?.language ?? '')].join('|');
-  return { name, issue, identity, signature: identity, source: metadata?.series && metadata.issue ? 'metadata' : 'filename' };
+  const pleasant = filename.replaceAll('_', ' ');
+  const parsed = pleasant.match(numbered) ?? candidate.title.match(numbered) ?? pleasant.match(special);
+  const bare = pleasant.match(/^(\d+(?:[.,]\d+)?)(?:\s+[-–—]\s+.+)?$/);
+  const name = metadata?.series?.trim() || parsed?.[1].trim().replace(/[\s._-]+$/, '') || (bare && candidate.folder?.trim());
+  const issue = metadata?.issue?.trim() || parsed?.[2] || bare?.[1];
+  if (!name || !issue || (!sequenceNumber.test(issue) && !special.test('série ' + issue))) return;
+  const source = metadata?.series && metadata.issue ? 'metadata' : parsed ? 'filename' : 'folder';
+  const formatFamily = candidate.format.toLowerCase() === 'epub' ? 'epub' : 'fixed';
+  const signature = [editorialSearch(name), editorialSearch(metadata?.run ?? ''),
+    editorialSearch(metadata?.language ?? ''), formatFamily].join('|');
+  return { name, issue, signature, source };
 }
 
 const issueValue = (issue: string) => Number(issue.replace(',', '.'));
-export function compareIssues(a: string, b: string) { return issueValue(a) - issueValue(b); }
+const issueIdentity = (issue: string) => sequenceNumber.test(issue) ? '#' + issueValue(issue) : editorialSearch(issue);
+export function compareIssues(a: string, b: string) {
+  if (sequenceNumber.test(a) && sequenceNumber.test(b)) return issueValue(a) - issueValue(b);
+  if (sequenceNumber.test(a)) return -1;
+  if (sequenceNumber.test(b)) return 1;
+  return a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
+}
 
 export function suggestSeries(candidates: Candidate[], groups: Collection[], imported?: ReadonlySet<string>): SeriesSuggestion[] {
   const series = groups.filter(({ kind }) => kind === 'series');
@@ -50,22 +62,23 @@ export function suggestSeries(candidates: Candidate[], groups: Collection[], imp
     const existing = matches[0];
     const issueNumbers = new Set((existing?.members ?? []).flatMap(({ work, issue }) => {
       const known = issue ?? evidenceById.get(work)?.issue;
-      return known && sequenceNumber.test(known) ? [issueValue(known)] : [];
+      return known ? [issueIdentity(known)] : [];
     }));
-    const counts = new Map<number, number>();
+    const counts = new Map<string, number>();
     for (const { evidence } of items) {
-      const value = issueValue(evidence.issue);
+      const value = issueIdentity(evidence.issue);
       counts.set(value, (counts.get(value) ?? 0) + 1);
     }
     const publishers = new Set([editorialSearch(existing?.publisher ?? ''), ...items.map(({ publisher }) => publisher)].filter(Boolean));
-    if (publishers.size > 1) continue;
+    if (publishers.size > 1 || (!existing && [...counts.values()].some((count) => count > 1))) continue;
     const members = items.filter(({ evidence }) => {
-      const number = issueValue(evidence.issue);
+      const number = issueIdentity(evidence.issue);
       return counts.get(number) === 1 && !issueNumbers.has(number);
     }).sort((a, b) => compareIssues(a.evidence.issue, b.evidence.issue));
-    if (!existing && members.length < 2 || existing && members.length === 0) continue;
+    if ((!existing && members.length < 2) || (existing && members.length === 0)) continue;
     result.push({ id: existing?.id, title: existing?.title ?? members[0].evidence.name, signature,
-      source: members.every(({ evidence }) => evidence.source === 'metadata') ? 'metadata' : 'filename',
+      source: members.every(({ evidence }) => evidence.source === 'metadata') ? 'metadata'
+        : members.some(({ evidence }) => evidence.source === 'folder') ? 'folder' : 'filename',
       members: members.map(({ work, evidence }) => ({ work, issue: evidence.issue })) });
   }
   return result;

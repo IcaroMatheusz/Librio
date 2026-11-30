@@ -137,6 +137,24 @@ export async function readVolumeCatalog(userId: string): Promise<ShelfVolume[]> 
   } catch { return []; }
 }
 
+export async function refreshVolumeCatalog(userId: string) {
+  const client = requireSupabase();
+  const { data, error } = await client.from('book_volumes').select('id,title,author')
+    .eq('user_id', userId).order('created_at', { ascending: false });
+  if (error) throw error;
+  const volumes: ShelfVolume[] = (data ?? []).map((volume) => ({ ...volume, chapters: [] }));
+  const byId = new Map(volumes.map((volume) => [volume.id, volume]));
+  for (let offset = 0; offset < volumes.length; offset += 100) {
+    const { data: chapters, error: failure } = await client.from('volume_chapters')
+      .select('volume_id,book_id,chapter_number,title')
+      .in('volume_id', volumes.slice(offset, offset + 100).map(({ id }) => id)).order('chapter_number');
+    if (failure) throw failure;
+    for (const chapter of chapters ?? []) byId.get(chapter.volume_id)?.chapters.push(chapter);
+  }
+  await saveVolumeCatalog(userId, volumes);
+  return volumes;
+}
+
 export async function cachedVolumeOrder(userId: string, volume: string) {
   try {
     const existing: unknown = JSON.parse(await AsyncStorage.getItem(volumeKey(userId, volume)) ?? '[]');

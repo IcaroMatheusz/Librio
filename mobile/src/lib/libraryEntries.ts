@@ -9,8 +9,9 @@ export type LibraryFilters = {
   offline: boolean;
   sort: 'default' | 'title' | 'recent' | 'progress';
   category: string;
+  grouping: 'all' | 'series' | 'individual';
 };
-export const defaultLibraryFilters: LibraryFilters = { location: 'all', format: 'all', offline: false, sort: 'default', category: '' };
+export const defaultLibraryFilters: LibraryFilters = { location: 'all', format: 'all', offline: false, sort: 'default', category: '', grouping: 'all' };
 
 export type LibraryEntry = {
   key: string;
@@ -40,7 +41,7 @@ function fingerprint(title: string, format: string, bytes: number) {
   return normalized && type && Number.isSafeInteger(bytes) && bytes > 0 ? JSON.stringify([normalized, type, bytes]) : '';
 }
 
-export function libraryCopies(local: LocalBook[], cloud: Book[], userId: string | undefined) {
+export function libraryCopies(local: LocalBook[], cloud: Book[], userId: string | undefined, matchLegacy = true) {
   const remote = new Map(cloud.map((book) => [book.id, book]));
   const byRemote = new Map<string, LocalBook>();
   const paired = new Set<LocalBook>();
@@ -64,16 +65,18 @@ export function libraryCopies(local: LocalBook[], cloud: Book[], userId: string 
     return keys;
   }
 
-  const locals = group(local, (copy) => fingerprint(filenameTitle(copy.name), copy.format, copy.size));
-  const remotes = group(cloud, (book) => fingerprint(book.title, book.file_type, book.file_size));
-  for (const [key, remoteMatches] of remotes) {
-    const localMatches = locals.get(key);
-    if (remoteMatches.length !== 1 || localMatches?.length !== 1) continue;
-    const [book] = remoteMatches;
-    const [copy] = localMatches;
-    if (copy.cloud || copy.copyRemoved || paired.has(copy) || byRemote.has(book.id)) continue;
-    byRemote.set(book.id, copy);
-    paired.add(copy);
+  if (matchLegacy) {
+    const locals = group(local, (copy) => fingerprint(filenameTitle(copy.name), copy.format, copy.size));
+    const remotes = group(cloud, (book) => fingerprint(book.title, book.file_type, book.file_size));
+    for (const [key, remoteMatches] of remotes) {
+      const localMatches = locals.get(key);
+      if (remoteMatches.length !== 1 || localMatches?.length !== 1) continue;
+      const [book] = remoteMatches;
+      const [copy] = localMatches;
+      if (copy.cloud || copy.copyRemoved || paired.has(copy) || byRemote.has(book.id)) continue;
+      byRemote.set(book.id, copy);
+      paired.add(copy);
+    }
   }
 
   return [
@@ -101,8 +104,10 @@ export function readingStatus(checkpoint: Checkpoint): Exclude<ReadingFilter, 'a
   return hasReadingPosition(checkpoint) ? 'reading' : 'unstarted';
 }
 
-export function filterLibrary(entries: LibraryEntry[], query: string, reading: ReadingFilter, filters: LibraryFilters) {
-  const terms = searchName(query).split(' ').filter(Boolean);
+export function filterLibrary<T extends LibraryEntry>(entries: T[], query: string, reading: ReadingFilter, filters: LibraryFilters,
+  extra?: (entry: T) => (string | undefined)[]) {
+  const words = (value: string) => searchName(value).replace(/[^\p{L}\p{N}]+/gu, ' ');
+  const terms = words(query).split(' ').filter(Boolean);
   const result = entries.filter((entry) => {
     if (reading !== 'all' && readingStatus(entry.checkpoint) !== reading) return false;
     if (filters.location === 'local' && !entry.offline) return false;
@@ -111,9 +116,10 @@ export function filterLibrary(entries: LibraryEntry[], query: string, reading: R
     if (filters.offline && !entry.offline) return false;
     if (filters.format !== 'all' && getReadingFormat(entry.format) !== filters.format) return false;
     if (filters.category && entry.category !== filters.category) return false;
-    const haystack = searchName([entry.title, entry.detail, entry.format, entry.category,
-      entry.local?.name, entry.local?.author, entry.book?.title, entry.book?.author].filter(Boolean).join(' '));
-    return terms.every((term) => haystack.includes(term));
+    const haystack = words([entry.title, entry.detail, entry.format, entry.category,
+      entry.local?.name, entry.local?.author, entry.book?.title, entry.book?.author, ...(extra?.(entry) ?? [])].filter(Boolean).join(' '));
+    const hayNumbers = /\d/.test(query) ? new Set(haystack.match(/\b\d+\b/g)?.map(Number)) : undefined;
+    return terms.every((term) => /^\d+$/.test(term) ? hayNumbers?.has(Number(term)) : haystack.includes(term));
   });
   const byTitle = (a: LibraryEntry, b: LibraryEntry) => compareChapterTitles(a.title, b.title) || a.key.localeCompare(b.key);
   return result.sort((a, b) => {

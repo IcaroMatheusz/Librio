@@ -45,14 +45,15 @@ function availability(book: BookArt) {
   return { icon: 'circle-alert' as const, label: 'Arquivo indisponível' };
 }
 
-export function LibraryBookCard({ book, width, progress, read, edit }: {
+export function LibraryBookCard({ book, width, progress, read, edit, openLabel = 'Ler' }: {
   book: BookArt; width: number; progress?: number; read: () => void; edit: () => void;
+  openLabel?: string;
 }) {
   const { colors } = useLibraryTheme();
   const status = availability(book);
   return (
     <View style={{ width }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Ler ${book.title}`} accessibilityHint={`${status.label}. Mantenha pressionado para ver opções`}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${openLabel} ${book.title}`} accessibilityHint={`${status.label}. Mantenha pressionado para ver opções`}
         onPress={read} onLongPress={() => { nativeMedia?.contextMenuHaptic?.(); edit(); }}
         style={({ pressed }) => [s.thumbnail, { backgroundColor: colors.inset }, pressed && s.pressed]}>
         <Cover uri={book.cover} title={book.title} />
@@ -75,8 +76,8 @@ export function LibraryBookCard({ book, width, progress, read, edit }: {
   );
 }
 
-export function ReadingCard({ book, percent, width, read, dismiss }: {
-  book: BookArt; percent: number; width: number; read: () => void; dismiss: () => void;
+export function ReadingCard({ book, percent, width, read, dismiss, context }: {
+  book: BookArt; percent: number; width: number; read: () => void; dismiss: () => void; context?: string;
 }) {
   const { colors, mode } = useLibraryTheme();
   const dark = mode === 'dark';
@@ -88,6 +89,7 @@ export function ReadingCard({ book, percent, width, read, dismiss }: {
         <View style={s.readingInfo}>
           <Text style={[s.formatLine, { color: colors.secondary }]}>{book.format.toUpperCase()} · {book.offline ? 'Offline' : availability(book).label}</Text>
           <Text numberOfLines={2} style={[s.readingTitle, { color: colors.text }]}>{book.title}</Text>
+          {context && <Text numberOfLines={1} style={[s.detail, { color: colors.muted }]}>{context}</Text>}
           <View style={s.readingProgress}>
             <View style={s.readingLine}><LibraryProgress value={percent} label={`Leitura de ${book.title}`} /></View>
             <Text style={[s.percent, { color: colors.secondary }]}>{percent}%</Text>

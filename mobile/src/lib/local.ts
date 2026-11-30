@@ -192,6 +192,24 @@ export async function removeManagedLocalCopy(copy: LocalBook, book: Book) {
   }
 }
 
+export async function retireLocalWork(copy: LocalBook) {
+  const save = await updateIndex((books) => {
+    const entry = books.find((book) => localProgressKey(book) === localProgressKey(copy) && !book.removed);
+    if (!entry) return null;
+    const file = getLocalFile(entry);
+    entry.removed = true;
+    return { file, uri: entry.uri };
+  });
+  try { if (save?.file?.exists) save.file.delete(); }
+  catch (error) {
+    await updateIndex((books) => {
+      const entry = books.find((book) => book.uri === save?.uri);
+      if (entry && save?.file?.exists) entry.removed = false;
+    });
+    throw error;
+  }
+}
+
 export async function changeLocalCover(uri: string) {
   const picked = await DocumentPicker.getDocumentAsync({
     type: ['image/jpeg', 'image/png', 'image/webp'], copyToCacheDirectory: true,

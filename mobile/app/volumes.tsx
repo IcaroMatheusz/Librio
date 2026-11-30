@@ -8,7 +8,7 @@ import { LoadingIndicator } from '../src/components/Loading';
 import { LibraryButton, LibraryIconButton, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { getBookCoverUrl } from '../src/lib/library';
 import { getShelfUserId, requireSupabase } from '../src/lib/supabase';
-import { readCloudCatalog, readVolumeCatalog, refreshCloudCatalog, saveVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
+import { readCloudCatalog, readVolumeCatalog, refreshCloudCatalog, refreshVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
 import type { Book } from '../src/lib/types';
 
 import { WallpaperHero } from '../src/components/WallpaperHero';
@@ -41,36 +41,17 @@ export default function Volumes() {
       setBooks(cached.books);
       setVolumes(savedVolumes);
       if (hasCache) setLoading(false);
-      const client = requireSupabase();
-      const [bookList, vResult] = await Promise.all([
+      const [bookList, loaded] = await Promise.all([
         refreshCloudCatalog(userId),
-        client
-          .from('book_volumes')
-          .select('id,title,author')
-          .order('created_at', { ascending: false }),
+        refreshVolumeCatalog(userId),
       ]);
-      if (vResult.error) throw vResult.error;
-      const ids = (vResult.data ?? []).map((v) => v.id);
-      const cResult = ids.length
-        ? await client
-            .from('volume_chapters')
-            .select('volume_id,book_id,chapter_number,title')
-            .in('volume_id', ids)
-            .order('chapter_number')
-        : { data: [], error: null };
-      if (cResult.error) throw cResult.error;
 
       setBooks(
         bookList.books.filter((b) =>
           ['pdf', 'cbr', 'cbz', 'epub'].includes(b.file_type.toLowerCase())
         )
       );
-      const loaded = (vResult.data ?? []).map((v) => ({
-          ...v,
-          chapters: (cResult.data ?? []).filter((c) => c.volume_id === v.id),
-      }));
       setVolumes(loaded);
-      void saveVolumeCatalog(userId, loaded).catch(() => {});
     } catch (e) {
       if (!hasCache) notify(
         'Volumes indisponíveis',

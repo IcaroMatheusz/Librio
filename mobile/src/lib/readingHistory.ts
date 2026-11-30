@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ReadingPace } from './readingPace';
+import { validReadingContext, type ReadingContext } from './organization';
 
 export type Checkpoint = {
   percent: number; page?: number; epubWord?: number; pace?: ReadingPace; lastReadAt?: number; hidden?: boolean; volumeId?: string;
-  pendingCloud?: boolean;
+  pendingCloud?: boolean; context?: ReadingContext; pageCount?: number;
 };
 
 const writes = new Map<string, Promise<void>>();
@@ -24,6 +25,8 @@ function parseCheckpoint(raw: string | null): Checkpoint {
       hidden: saved.hidden === true,
       pendingCloud: saved.pendingCloud === true,
       volumeId: typeof saved.volumeId === 'string' ? saved.volumeId : undefined,
+      context: validReadingContext(saved.context) ? saved.context : undefined,
+      pageCount: Number.isSafeInteger(saved.pageCount) && saved.pageCount > 0 ? saved.pageCount : undefined,
     };
   } catch { return { percent: 0 }; }
 }

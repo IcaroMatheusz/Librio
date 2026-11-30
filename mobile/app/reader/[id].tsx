@@ -30,9 +30,14 @@ import { ReadingProgress } from '../../src/components/ReadingProgress';
 import type { PageCommand } from '../../src/lib/pageNavigation';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
 import { nativeMedia } from '../../src/lib/nativeMedia';
+import { useFeedback } from '../../src/components/AppSheet';
+import type { ReaderTarget } from '../../src/lib/editorialShelf';
+import { contextChapters } from '../../src/lib/readerContext';
+import { validReadingContext, workId } from '../../src/lib/organization';
+import { useReadingActivity } from '../../src/lib/useReadingActivity';
 
-type Source = { file: File; format: ReadingFormat; title: string; key: string; book?: Book; localBook?: LocalBook; sync?: boolean; resumeEstimate?: string };
-type Target = { id: string; uri?: string; volume?: string; offline?: string; remote?: string };
+type Source = { file: File; format: ReadingFormat; title: string; key: string; book?: Book; localBook?: LocalBook; sync?: boolean; resumeEstimate?: string; account?: string; work?: string };
+type Target = ReaderTarget;
 type Chapters = { previous?: Target; next?: Target; count: number; index: number };
 type ReadingControls = {
   mode: ReadingMode;
@@ -81,8 +86,9 @@ function saveCheckpoint(source: Source, checkpoint: Checkpoint, syncCloud: boole
 }
 
 export default function Reader() {
-  const { id, uri, volume, offline, remote } = useLocalSearchParams<Target>();
-  return <ReaderSequence key={JSON.stringify([id, uri, volume, offline, remote])} initial={{ id, uri, volume, offline, remote }} />;
+  const { id, uri, volume, offline, remote, context, contextId } = useLocalSearchParams<Target>();
+  return <ReaderSequence key={JSON.stringify([id, uri, volume, offline, remote, context, contextId])}
+    initial={{ id, uri, volume, offline, remote, context, contextId }} />;
 }
 
 function ReaderSequence({ initial }: { initial: Target }) {
@@ -97,9 +103,14 @@ function ReaderSequence({ initial }: { initial: Target }) {
     openChapter={(target, edge) => setSelection((current) => ({ target, edge, revision: current.revision + 1 }))} />;
 }
 
-function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
+function ReadingSession({ id, uri, volume, offline, remote, context, contextId, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
   Target & ReadingControls & { edge?: ChapterEdge; retry: () => void; openChapter: (target: Target, edge: ChapterEdge) => void }) {
   const s = useStyles();
+  const notify = useFeedback();
+  const activeContext = useMemo(() => {
+    const candidate = { kind: context, id: contextId };
+    return validReadingContext(candidate) ? candidate : undefined;
+  }, [context, contextId]);
   const { height: windowHeight, isTablet } = useResponsiveLayout();
   const { mode: appearance, colors } = useLibraryTheme();
   const [source, setSource] = useState<Source | null>(null);
@@ -122,8 +133,12 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
   const initialFont = useRef(fontScale).current;
   const [percent, setPercent] = useState(0);
   const [epubStats, setEpubStats] = useState({ words: 0, screens: 1, screen: 1 });
+  const [epubLocation, setEpubLocation] = useState<number>();
   const [chapters, setChapters] = useState<Chapters>({ index: -1, count: 0 });
   const moving = useRef(false);
+  const checkingChapter = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const displayedPage = useRef<number | null>(null);
   const requestedPage = useRef<number | null>(null);
   const checkpoint = useRef<Checkpoint>({ percent: 0 });
@@ -170,7 +185,7 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
             if (!active && temporaryPdf.exists) temporaryPdf.delete();
           }
         } else {
-          const selection = await resolveLibraryReading(id, uri, offline === '1', remote === '1');
+          const selection = await resolveLibraryReading(id, uri, offline === '1', remote === '1', !!context);
           const { localBook, book } = selection;
           const localFile = localBook && getLocalFile(localBook);
           const linked = hasCloudLink(localBook, book);
@@ -186,7 +201,7 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
             }
             return;
           }
-          if (localBook && !volume) {
+          if (localBook && !volume && !context) {
             const neighbors = localChapters(selection.local, localBook);
             if (active) setChapters({
               index: neighbors.index, count: neighbors.count,
@@ -203,7 +218,12 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
           opened = { file, format, title: localBook?.title ?? book?.title ?? localTitle(localBook?.name ?? ''),
             key: cloudSource ? cloudProgressKey(cloudSource.id) : localBook ? localProgressKey(localBook) : '',
             book: cloudSource, localBook: localFile || linked ? localBook : undefined, sync: !!cloudSource && sync,
-            resumeEstimate: book && !cloudSource ? cloudProgressKey(book.id) : undefined };
+            resumeEstimate: book && !cloudSource ? cloudProgressKey(book.id) : undefined, account: selection.userId,
+            work: workId(localBook ?? selection.local.find((copy) => hasCloudLink(copy, book)), book) };
+          if (activeContext) {
+            const neighbors = await contextChapters(activeContext, selection.local, localBook, book, selection.userId).catch(() => undefined);
+            if (active && neighbors) setChapters(neighbors);
+          }
           if (volume && book) {
             const showOrder = (order: string[]) => {
               const neighbors = adjacentChapters(order, book.id);
@@ -292,7 +312,7 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
         void indexed.close().finally(() => { if (extracted?.exists) extracted.delete(); }).catch(() => {});
       } else if (!processing && extracted?.exists) extracted.delete();
     };
-  }, [id, uri, volume, offline, remote, edge, initialFont, showComic]);
+  }, [activeContext, context, id, uri, volume, offline, remote, edge, initialFont, showComic]);
 
   const needsComicLayout = mode === 'vertical' && !!comicIndex && pages.length === 0;
   useEffect(() => {
@@ -325,12 +345,15 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
       }
     }
     if (normalized === checkpoint.current.percent && current === checkpoint.current.page && word === checkpoint.current.epubWord
-      && measured === checkpoint.current.pace) return;
+      && measured === checkpoint.current.pace && (!count || count === checkpoint.current.pageCount)
+      && activeContext?.kind === checkpoint.current.context?.kind && activeContext?.id === checkpoint.current.context?.id
+      && volume === checkpoint.current.volumeId && checkpoint.current.lastReadAt) return;
     const syncCloud = normalized !== checkpoint.current.percent;
-    checkpoint.current = { percent: normalized, page: current, epubWord: word, pace: measured, lastReadAt: Date.now(), volumeId: volume };
+    checkpoint.current = { percent: normalized, page: current, epubWord: word, pace: measured, lastReadAt: Date.now(),
+      volumeId: volume, context: activeContext, pageCount: count || checkpoint.current.pageCount };
     setPercent(position * 100);
     saveCheckpoint(source, checkpoint.current, syncCloud);
-  }, [source, volume]);
+  }, [activeContext, source, volume]);
 
   const onPage = useCallback((current: number, count: number) => {
     if (moving.current || current < 1 || count < current) return;
@@ -340,14 +363,33 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
     setPage(current);
     setTotal(count);
     if (changed) persist(current / count * 100, current, count);
-  }, [persist]);
+    else if (!checkpoint.current.pageCount || activeContext?.kind !== checkpoint.current.context?.kind
+      || activeContext?.id !== checkpoint.current.context?.id || volume !== checkpoint.current.volumeId) {
+      persist(checkpoint.current.percent, current, count);
+    }
+  }, [activeContext, persist, volume]);
 
   function crossChapter(direction: ChapterDirection) {
     const target = direction === -1 ? chapters.previous : chapters.next;
-    if (!target || moving.current) return;
-    if (direction === 1) persist(100, textMode ? undefined : total, total);
-    moving.current = true;
-    openChapter(target, direction === 1 ? 'start' : 'end');
+    if (!target || moving.current || checkingChapter.current) return;
+    checkingChapter.current = true;
+    void (async () => {
+      try {
+        if (target.id === 'unavailable') throw new Error('Arquivo indisponível');
+        const selected = await resolveLibraryReading(target.id, target.uri, target.offline === '1', false, !!target.context);
+        if (selected.userId !== source?.account) return;
+        if (!selected.localBook || !getLocalFile(selected.localBook)) {
+          if (!selected.book) throw new Error('Arquivo indisponível');
+          if (!cachedCloudFile(selected.book)) await downloadCloudBook(selected.book);
+        }
+        if (!mounted.current) return;
+        if (direction === 1) persist(100, textMode ? undefined : total, total);
+        moving.current = true;
+        openChapter(target, direction === 1 ? 'start' : 'end');
+      } catch {
+        if (mounted.current) notify('Obra indisponível', 'Confira a cópia no aparelho ou a conexão para abrir a obra na nuvem.');
+      } finally { checkingChapter.current = false; }
+    })();
   }
 
   function go(direction: ChapterDirection) {
@@ -411,7 +453,14 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
         const progress = Math.min(100, Math.max(0, message.progress));
         setPercent(progress);
         const word = Number.isSafeInteger(message.word) && message.word >= 0 && message.word < message.words ? message.word : undefined;
-        if (message.type === 'ready') setEpubReady(true);
+        setEpubLocation(word);
+        if (message.type === 'ready') {
+          setEpubReady(true);
+          if (!checkpoint.current.lastReadAt || activeContext?.kind !== checkpoint.current.context?.kind
+            || activeContext?.id !== checkpoint.current.context?.id || volume !== checkpoint.current.volumeId) {
+            persist(checkpoint.current.percent, undefined, 0, word);
+          }
+        }
         else persist(progress, undefined, 0, word);
       }
     } catch { /* Ignore unrelated messages. */ }
@@ -442,6 +491,17 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
 
   const textMode = source?.format === 'epub';
   const ready = !error && (textMode ? epubReady : total > 0);
+  const statisticWork = useMemo(() => source?.work ? {
+    id: source.work, title: source.title, format: source.format,
+    context: activeContext ?? (volume ? { kind: 'volume' as const, id: 'remote-volume:' + volume } : undefined),
+  } : undefined, [activeContext, source, volume]);
+  const activity = useReadingActivity(statisticWork, ready, source?.account);
+  useEffect(() => {
+    if (!ready) return;
+    if (textMode) activity.show(epubLocation, percent, percent >= 99.9);
+    else if (displayedPage.current) activity.show(displayedPage.current, displayedPage.current / Math.max(1, total) * 100,
+      displayedPage.current >= total);
+  }, [activity, epubLocation, page, percent, ready, textMode, total]);
   const showControls = !rsvpActive && (controls || !ready);
   const immersive = ready && !showControls;
   const position = textMode ? percent / 100 : page / Math.max(1, total);
@@ -458,11 +518,12 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
     presentedOnce.current = true;
     const saved = checkpoint.current;
     const firstPosition = edge !== 'end' && (saved.percent === 0 || edge === 'start');
-    const opening = { ...saved, hidden: false, lastReadAt: Date.now(), volumeId: volume ?? saved.volumeId,
+    const opening = { ...saved, hidden: false, lastReadAt: Date.now(),
+      volumeId: volume ?? (context ? undefined : saved.volumeId), context: activeContext,
       ...(firstPosition ? { percent: displayPercent, page: textMode ? undefined : page, epubWord: edge === 'start' ? undefined : saved.epubWord } : {}) };
     checkpoint.current = opening;
     saveCheckpoint(source, opening, firstPosition && opening.percent !== saved.percent);
-  }, [source, ready, displayPercent, page, textMode, edge, volume]);
+  }, [activeContext, context, source, ready, displayPercent, page, textMode, edge, volume]);
 
   useEffect(() => {
     const book = source?.localBook;
@@ -502,7 +563,7 @@ function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openCha
   }, []);
 
   return (
-    <SafeAreaView style={s.screen} edges={['top', 'right', 'bottom', 'left']}>
+    <SafeAreaView style={s.screen} edges={['top', 'right', 'bottom', 'left']} onTouchStart={activity.interact}>
       <StatusBar style={appearance === 'dark' ? 'light' : 'dark'} hidden={immersive} />
       <View style={s.canvas}>
         {!error && source?.format === 'pdf' && (
