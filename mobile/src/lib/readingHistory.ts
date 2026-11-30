@@ -3,6 +3,7 @@ import type { ReadingPace } from './readingPace';
 
 export type Checkpoint = {
   percent: number; page?: number; epubWord?: number; pace?: ReadingPace; lastReadAt?: number; hidden?: boolean; volumeId?: string;
+  pendingCloud?: boolean;
 };
 
 const writes = new Map<string, Promise<void>>();
@@ -21,6 +22,7 @@ function parseCheckpoint(raw: string | null): Checkpoint {
       pace: pace && Number.isFinite(pace.seconds) && pace.seconds > 0 && Number.isFinite(pace.fraction) && pace.fraction > 0 ? pace : undefined,
       lastReadAt: Number.isFinite(saved.lastReadAt) ? saved.lastReadAt : undefined,
       hidden: saved.hidden === true,
+      pendingCloud: saved.pendingCloud === true,
       volumeId: typeof saved.volumeId === 'string' ? saved.volumeId : undefined,
     };
   } catch { return { percent: 0 }; }
@@ -59,4 +61,9 @@ export function recordReading(key: string, checkpoint: Checkpoint) {
 
 export function hideFromResume(key: string) {
   return updateCheckpoint(key, (current) => ({ ...current, hidden: true }));
+}
+
+export function acknowledgeCloudProgress(key: string, checkpoint: Checkpoint) {
+  return updateCheckpoint(key, (current) => current.lastReadAt === checkpoint.lastReadAt && current.percent === checkpoint.percent
+    ? { ...current, pendingCloud: false } : current);
 }

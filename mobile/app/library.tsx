@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { ActivityIndicator, FlatList, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
@@ -9,12 +9,12 @@ import { useResponsiveLayout } from '../src/components/atoms';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { LibraryMasthead, LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
 import { LibrarySheets, useLibraryFeedback, type LibrarySheet } from '../src/components/LibrarySheets';
-import { LibraryButton, LibraryIconButton, LibraryProgress, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
-import { formatBytes, getCloudStorage, getProfile, type StorageInfo } from '../src/lib/account';
-import { getBookCoverUrl, getBookProgress, getBooks, pickAndUploadBook } from '../src/lib/library';
+import { LibraryButton, LibraryIconButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { getCloudStorage, getProfile, type StorageInfo } from '../src/lib/account';
+import { getBookCoverUrl, pickAndUploadBook, uploadBook } from '../src/lib/library';
 import {
-  importLocalFiles, importLocalFolder, localCategory, localFolder, localProgressKey, localTitle,
-  readRememberedLocalFiles,
+  getLocalFile, importLocalFiles, importLocalFolder, linkLocalCopy, localCategory, localFolder, localProgressKey, localTitle,
+  readRememberedLocalFiles, saveOfflineCover, storeOfflineCloudCopy,
 } from '../src/lib/local';
 import RarExtractor from '../src/components/RarExtractor';
 import { generateLocalCover, getLocalCover } from '../src/lib/localCovers';
@@ -22,38 +22,19 @@ import { checkForAppUpdate, dismissAppUpdate, type AppUpdate } from '../src/lib/
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Book, LocalBook } from '../src/lib/types';
 import { compareChapterTitles } from '../src/lib/chapterNavigation';
-import { cloudProgressKey, hideFromResume, readCheckpoints, type Checkpoint } from '../src/lib/readingHistory';
+import { cloudProgressKey, hideFromResume, readCheckpoints, recordReading, type Checkpoint } from '../src/lib/readingHistory';
+import { downloadCloudBook, flushCloudPosition, readCloudCatalog, readSyncPreference,
+  refreshCloudCatalog, retryCloudProgress, saveSyncPreference } from '../src/lib/cloudShelf';
+import { getShelfUserId } from '../src/lib/supabase';
+import { defaultLibraryFilters, filterLibrary, hasCloudLink, hasReadingPosition, latestCheckpoint, libraryCopies, readingStatus,
+  type LibraryEntry, type LibraryFilters, type ReadingFilter } from '../src/lib/libraryEntries';
 
-type Entry = {
-  key: string;
-  title: string;
-  format: string;
-  detail?: string;
-  cover?: string;
-  progress?: number;
-  local?: LocalBook;
-  category?: string;
-  book?: Book;
-};
-
-type Row = { key: string; entries: Entry[] } | { key: string; category: string; count: number };
+type Row = { key: string; entries: LibraryEntry[] };
 type PendingRar = { file: File; folder: Directory; done: (uri?: string) => void };
-
-function LocalFolderActions({ count, busy, onImport, onManage }: {
-  count: number; busy: boolean; onImport?: () => void; onManage: () => void;
-}) {
-  const { colors } = useLibraryTheme();
-  if (!onImport && !count) return null;
-  return (
-    <View style={[s.folderActions, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      {onImport && <>
-        <LibraryButton label="Importar pasta" variant="quiet" icon="folder-plus" style={s.folderAction} disabled={busy} onPress={onImport} />
-        <View style={[s.folderDivider, { backgroundColor: colors.border }]} />
-      </>}
-      <LibraryButton label={`Pastas selecionadas (${count})`} variant="quiet" icon="folders" style={s.folderAction} onPress={onManage} />
-    </View>
-  );
-}
+const readingFilters: { value: ReadingFilter; label: string }[] = [
+  { value: 'all', label: 'Todas' }, { value: 'reading', label: 'Lendo' },
+  { value: 'completed', label: 'Concluídas' }, { value: 'unstarted', label: 'Não iniciadas' },
+];
 
 export default function Library() {
 
@@ -61,22 +42,25 @@ export default function Library() {
   const reducedMotion = useReducedMotion();
   const [sheet, setSheet] = useState<LibrarySheet | null>(null);
   const { notify, notice, dismissNotice } = useLibraryFeedback();
-  const { offline } = useLocalSearchParams<{ offline?: string }>();
+  const { offline, settings } = useLocalSearchParams<{ offline?: string; settings?: string }>();
   const guest = offline === '1';
   const { cardWidth, contentWidth, columns, contentPadding, cardGap, maxContentWidth, isTablet, height } = useResponsiveLayout();
   const [books, setBooks] = useState<Book[]>([]);
+  const [userId, setUserId] = useState<string>();
+  const visibleSheet = sheet ?? (settings === 'storage' && userId ? { kind: 'storage' } as const : null);
   const [local, setLocal] = useState<LocalBook[]>([]);
   const [covers, setCovers] = useState<Record<string, string | null>>({});
-  const [progress, setProgress] = useState<Record<string, number>>({});
+  const [progress, setProgress] = useState<Record<string, Checkpoint>>({});
   const [history, setHistory] = useState<Record<string, Checkpoint>>({});
   const [avatar, setAvatar] = useState<string | null>(null);
   const [quotaLoaded, setQuotaLoaded] = useState(false);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
+  const [syncProgress, setSyncProgress] = useState(true);
   const [localCovers, setLocalCovers] = useState<Record<string, string>>({});
   const [pendingRar, setPendingRar] = useState<PendingRar | null>(null);
-  const [tab, setTab] = useState<'cloud' | 'local'>(guest ? 'local' : 'cloud');
-  const showingLocal = guest || tab === 'local';
   const [query, setQuery] = useState('');
+  const [reading, setReading] = useState<ReadingFilter>('all');
+  const [filters, setFilters] = useState(defaultLibraryFilters);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [localLoaded, setLocalLoaded] = useState(false);
@@ -85,6 +69,7 @@ export default function Library() {
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   const checkedUpdate = useRef(false);
   const operation = useRef(false);
+  const loadRequest = useRef(0);
   const historyRevision = useRef(0);
   const dismissedAt = useRef(new Map<string, number>());
   const dismissing = useRef(new Set<string>());
@@ -93,9 +78,12 @@ export default function Library() {
   const resumeViewport = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++loadRequest.current;
+    const current = () => request === loadRequest.current;
     const revision = historyRevision.current;
     async function loadHistory(keys: string[]) {
       const saved = await readCheckpoints(keys).catch((): Record<string, Checkpoint> => ({}));
+      if (!current()) return;
       setHistory((previous) => {
         const next = { ...previous };
         for (const [key, checkpoint] of Object.entries(saved)) {
@@ -103,42 +91,61 @@ export default function Library() {
         }
         return next;
       });
-      return saved;
     }
-    const loadLocal = readRememberedLocalFiles().then(async (items) => {
+    const account = guest ? undefined : await getShelfUserId();
+    if (!current()) return;
+    setUserId(account);
+    const loadLocal = readRememberedLocalFiles(account).then(async (items) => {
       await loadHistory(items.map(localProgressKey));
-      setLocal(items);
+      if (current()) setLocal(items);
     }).catch(() => {
-      notify('Estante local indisponível', 'Não foi possível carregar a lista de arquivos importados.');
-    }).finally(() => setLocalLoaded(true));
+      if (current()) notify('Estante local indisponível', 'Não foi possível carregar a lista de arquivos importados.');
+    }).finally(() => { if (current()) setLocalLoaded(true); });
 
-    if (guest) { await loadLocal; return; }
+    if (!account) {
+      setBooks([]); setProgress({}); setCovers({}); setAvatar(null); setCloudLoaded(true);
+      await loadLocal;
+      return;
+    }
 
-    const loadCloud = getBooks().then(async (items) => {
-      const saved = await loadHistory(items.map((book) => cloudProgressKey(book.id)));
-      setBooks(items);
-      setCloudError(false);
-      const details = await Promise.all(items.map(async (book) => {
-        const [cover, percent] = await Promise.all([
-          getBookCoverUrl(book).catch(() => null),
-          getBookProgress(book.id).catch(() => saved[cloudProgressKey(book.id)]?.percent ?? 0),
-        ]);
-        return { id: book.id, cover, percent };
-      }));
-      setCovers(Object.fromEntries(details.map((entry) => [entry.id, entry.cover])));
-      setProgress(Object.fromEntries(details.map((entry) => [entry.id, entry.percent])));
-    }).catch(() => setCloudError(true)).finally(() => setCloudLoaded(true));
+    const loadCloud = (async () => {
+      const cached = await readCloudCatalog(account);
+      const sync = await readSyncPreference(account);
+      const display = async (catalog: typeof cached) => {
+        await loadHistory(catalog.books.map((book) => cloudProgressKey(book.id)));
+        if (current()) {
+          setSyncProgress(sync);
+          setBooks(catalog.books);
+          setProgress(catalog.progress);
+          if (catalog.books.length) setCloudLoaded(true);
+        }
+      };
+      await display(cached);
+      const fresh = await refreshCloudCatalog(account);
+      if (!current()) return;
+      await display(fresh);
+      if (current()) setCloudError(false);
+      if (sync && fresh.progressFresh) void retryCloudProgress(fresh).catch(() => {});
+      const covers: Record<string, string | null> = {};
+      for (let start = 0; start < fresh.books.length && current(); start += 24) {
+        const batch = await Promise.all(fresh.books.slice(start, start + 24).map(async (book) =>
+          [book.id, await getBookCoverUrl(book).catch(() => null)] as const));
+        Object.assign(covers, Object.fromEntries(batch));
+        if (current()) setCovers((previous) => ({ ...previous, ...Object.fromEntries(batch) }));
+      }
+      if (current()) setCovers(covers);
+    })().catch(() => { if (current()) setCloudError(true); }).finally(() => { if (current()) setCloudLoaded(true); });
 
     await Promise.all([
       loadLocal,
       loadCloud,
-      getProfile().then(({ avatarUrl }) => setAvatar(avatarUrl)).catch(() => {}),
-      getCloudStorage().then(setStorage).catch(() => {}).finally(() => setQuotaLoaded(true)),
+      getProfile().then(({ avatarUrl }) => { if (current()) setAvatar(avatarUrl); }).catch(() => {}),
     ]);
   }, [guest, notify]);
 
   useFocusEffect(useCallback(() => {
     void load();
+    return () => { loadRequest.current += 1; };
   }, [load]));
 
   useFocusEffect(useCallback(() => {
@@ -148,8 +155,7 @@ export default function Library() {
       try {
         const cover = getLocalCover(book);
         if (cover) available[book.uri] = cover;
-        const saved = history[localProgressKey(book)];
-        return !cover && (showingLocal || !!(saved && !saved.hidden && saved.percent < 100 && (saved.percent > 0 || saved.lastReadAt)));
+        return !cover && !!getLocalFile(book);
       } catch { return false; }
     });
     setLocalCovers(available);
@@ -172,7 +178,7 @@ export default function Library() {
       }
     })();
     return () => decoder.abort();
-  }, [local, history, showingLocal]));
+  }, [local]));
 
   useFocusEffect(useCallback(() => {
     if (checkedUpdate.current || Platform.OS !== 'android') return;
@@ -220,74 +226,135 @@ export default function Library() {
     setUpdate(null);
   }
 
-  const search = query.trim().toLocaleLowerCase();
-  const localEntries: Entry[] = local.map((book) => ({
-    key: book.uri, title: localTitle(book.name), format: book.format, category: localCategory(book),
-    local: book, detail: book.size > 0 ? formatBytes(book.size) : undefined, cover: localCovers[book.uri],
-    progress: history[localProgressKey(book)]?.percent,
-  }));
-  const cloudEntries: Entry[] = books.map((book) => ({
-    key: book.id, title: book.title, format: book.file_type, detail: book.author,
-    cover: covers[book.id] ?? undefined, progress: progress[book.id] ?? history[cloudProgressKey(book.id)]?.percent, book,
-  }));
-  const entries = showingLocal ? localEntries : cloudEntries;
-  const filtered = entries.filter((entry) => [entry.title, entry.detail, entry.format, entry.category].some((value) => value?.toLocaleLowerCase().includes(search)));
+  const visibleLocal = useMemo(() => local.filter((copy) => !copy.cloud?.downloaded || (!guest && copy.cloud.userId === userId)), [guest, local, userId]);
+  const copies = useMemo(() => libraryCopies(visibleLocal, guest ? [] : books.filter((book) => book.user_id === userId), userId)
+    .filter(({ book, local: copy }) => book || !copy?.copyRemoved)
+    .map((entry) => ({ ...entry, offline: !!entry.local && !!getLocalFile(entry.local) })), [books, guest, userId, visibleLocal]);
+  const entries = useMemo<LibraryEntry[]>(() => copies.map(({ book, local: copy, offline }) => {
+    const localPosition = copy && history[localProgressKey(copy)];
+    const cloudPosition = book && history[cloudProgressKey(book.id)];
+    const remotePosition = book && syncProgress ? progress[book.id] : undefined;
+    const linked = hasCloudLink(copy, book);
+    const separate = !!book && !!copy && !linked && offline;
+    const checkpoint = separate && hasReadingPosition(localPosition) ? localPosition : latestCheckpoint(cloudPosition, localPosition, remotePosition);
+    return {
+      key: book ? `cloud:${book.id}` : `local:${copy ? localProgressKey(copy) : ''}`,
+      title: copy?.title ?? book?.title ?? localTitle(copy?.name ?? ''),
+      format: copy?.format ?? book?.file_type ?? '',
+      detail: (copy?.title ? copy.author ?? book?.author : book?.author || copy?.author) || undefined,
+      category: copy ? localCategory(copy) : undefined,
+      cover: (copy?.customCover && localCovers[copy.uri]) || (book && covers[book.id]) ||
+        (copy && localCovers[copy.uri]) || undefined,
+      local: copy, book, offline, linked, checkpoint: {
+        ...checkpoint, hidden: cloudPosition?.hidden || localPosition?.hidden,
+        volumeId: checkpoint.volumeId ?? cloudPosition?.volumeId ?? localPosition?.volumeId,
+      },
+    };
+  }), [copies, covers, history, localCovers, progress, syncProgress]);
+  const filtered = useMemo(() => filterLibrary(entries, query, reading, filters), [entries, filters, query, reading]);
   const folders = new Map<string, { name: string; count: number }>();
-  for (const book of local) {
+  const categories = new Set<string>();
+  for (const book of visibleLocal) {
+    const category = localCategory(book);
+    if (category) categories.add(category);
     const folder = localFolder(book);
     if (folder) folders.set(folder.uri, { name: folder.name, count: (folders.get(folder.uri)?.count ?? 0) + 1 });
   }
-  const groups = new Map<string, Entry[]>();
-  for (const entry of filtered) {
-    const key = entry.category ?? '';
-    const group = groups.get(key);
-    if (group) group.push(entry);
-    else groups.set(key, [entry]);
-  }
   const rows: Row[] = [];
-  for (const [category, group] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
-    if (showingLocal) {
-      if (category) rows.push({ key: `category:${category}`, category, count: group.length });
-      group.sort((a, b) => compareChapterTitles(a.title, b.title) || a.key.localeCompare(b.key));
-    }
-    for (let i = 0; i < group.length; i += columns) rows.push({ key: group[i].key, entries: group.slice(i, i + columns) });
-  }
-  const freeBytes = storage ? Math.max(0, storage.max_bytes - storage.used_bytes) : 0;
-  const quotaPercent = storage?.max_bytes ? Math.min(100, Math.max(0, storage.used_bytes / storage.max_bytes * 100)) : 0;
-  const resume = [...localEntries, ...(!guest ? cloudEntries : [])].flatMap((entry) => {
-    const key = entry.local ? localProgressKey(entry.local) : cloudProgressKey(entry.key);
-    const saved = history[key];
-    const percent = entry.progress ?? 0;
-    if (saved?.hidden || percent >= 100 || (percent <= 0 && !saved?.lastReadAt)) return [];
-    return [{ entry, key, percent, saved }];
-  }).sort((a, b) => (b.saved?.lastReadAt ?? 0) - (a.saved?.lastReadAt ?? 0) || compareChapterTitles(a.entry.title, b.entry.title));
+  for (let i = 0; i < filtered.length; i += columns) rows.push({ key: filtered[i].key, entries: filtered.slice(i, i + columns) });
+  const resume = entries.filter(({ checkpoint }) => !checkpoint.hidden && readingStatus(checkpoint) === 'reading')
+    .sort((a, b) => (b.checkpoint.lastReadAt ?? 0) - (a.checkpoint.lastReadAt ?? 0) || compareChapterTitles(a.title, b.title));
   const resumeWidth = isTablet && resume.length > 1
     ? Math.min(420, (contentWidth - 10) / 2)
     : Math.max(1, Math.min(420, contentWidth - (resume.length > 1 ? 20 : 0)));
 
-  async function removeResume(key: string) {
-    if (dismissing.current.has(key)) return;
-    dismissing.current.add(key);
-    dismissedAt.current.set(key, ++historyRevision.current);
-    setHistory((previous) => ({ ...previous, [key]: { ...(previous[key] ?? { percent: 0 }), hidden: true } }));
+  async function removeResume(entry: LibraryEntry) {
+    if (dismissing.current.has(entry.key)) return;
+    dismissing.current.add(entry.key);
+    const keys = [entry.local && localProgressKey(entry.local), entry.book && cloudProgressKey(entry.book.id)]
+      .filter((key): key is string => !!key);
+    const revision = ++historyRevision.current;
+    for (const key of keys) dismissedAt.current.set(key, revision);
+    setHistory((previous) => ({ ...previous, ...Object.fromEntries(keys.map((key) =>
+      [key, { ...(previous[key] ?? { percent: 0 }), hidden: true }])) }));
     try {
-      await hideFromResume(key);
+      await Promise.all(keys.map(hideFromResume));
     } catch {
-      setHistory((previous) => ({ ...previous, [key]: { ...previous[key], hidden: false } }));
+      await load();
       notify('Não foi possível remover', 'Tente novamente para tirar esta obra de “Continuar lendo”.');
     } finally {
-      dismissing.current.delete(key);
+      dismissing.current.delete(entry.key);
     }
   }
 
-  function read(entry: Entry, volume?: string) {
-    router.push({ pathname: '/reader/[id]', params: entry.local ? { id: 'local', uri: entry.local.uri } : { id: entry.key, volume } });
+  function read(entry: LibraryEntry, fromResume = false, remote = false) {
+    setSheet(null);
+    router.push({ pathname: '/reader/[id]', params: {
+      id: entry.book?.id ?? 'local', uri: remote ? undefined : entry.local?.sourceUri ?? entry.local?.uri,
+      volume: entry.book && fromResume ? entry.checkpoint.volumeId : undefined,
+      offline: guest ? '1' : undefined,
+      remote: remote ? '1' : undefined,
+    } });
   }
 
-  function edit(entry: Entry) {
-    if (entry.local) setSheet({ kind: 'local', book: entry.local, cover: entry.cover });
-    else if (entry.book) setSheet({ kind: 'cloud', book: entry.book, cover: entry.cover });
+  useEffect(() => {
+    if (visibleSheet?.kind !== 'storage') return;
+    let active = true;
+    void getCloudStorage().then((quota) => { if (active) setStorage(quota); }).catch(() => {
+      if (active) setStorage(null);
+    }).finally(() => { if (active) setQuotaLoaded(true); });
+    return () => { active = false; };
+  }, [visibleSheet?.kind, userId]);
+
+  function closeSheet() {
+    setSheet(null);
+    if (settings === 'storage') router.setParams({ settings: '' });
   }
+
+  function changeSync(value: boolean) {
+    if (!userId) return;
+    void perform(async () => { await saveSyncPreference(userId, value); setSyncProgress(value); });
+  }
+
+  function applyFilters(value: LibraryFilters) {
+    setFilters(value);
+    closeSheet();
+  }
+
+  async function uploadCopy(entry: LibraryEntry) {
+    if (!userId || !entry.local || entry.book) return;
+    const file = getLocalFile(entry.local);
+    if (!file) throw new Error('A cópia local está indisponível.');
+    const book = await uploadBook(file, { title: entry.title, author: entry.detail, format: entry.local.format, mimeType: entry.local.mimeType, userId });
+    await linkLocalCopy(entry.local, book);
+    const saved = { ...entry.checkpoint, pendingCloud: syncProgress && !!entry.checkpoint.lastReadAt };
+    await recordReading(cloudProgressKey(book.id), saved);
+    if (saved.pendingCloud) void flushCloudPosition(book, saved).catch(() => {});
+    setSheet(null);
+  }
+
+  async function pinCopy(entry: LibraryEntry) {
+    if (!entry.book || entry.offline || entry.book.user_id !== userId) return;
+    const copy = await storeOfflineCloudCopy(entry.book, await downloadCloudBook(entry.book), entry.local);
+    if (!copy) throw new Error('A cópia não apareceu na estante.');
+    if (entry.checkpoint.lastReadAt || entry.checkpoint.percent) {
+      await recordReading(localProgressKey(copy), { ...entry.checkpoint, pendingCloud: false });
+    }
+    if (entry.book.cover_url && !copy.customCover) {
+      try {
+        const cover = await getBookCoverUrl(entry.book);
+        if (cover) await saveOfflineCover(copy, cover);
+      } catch { /* The indexed copy can still generate a cover locally. */ }
+    }
+    setSheet(null);
+  }
+
+  const advanced = Object.keys(defaultLibraryFilters).some((key) => {
+    const filter = key as keyof LibraryFilters;
+    return filters[filter] !== defaultLibraryFilters[filter];
+  });
+  const searching = !!query.trim() || reading !== 'all' || advanced;
+  const loading = !localLoaded || (!guest && !cloudLoaded && !entries.length);
 
   return (
     <SafeAreaView style={[s.flex, { backgroundColor: colors.background }]}>
@@ -322,9 +389,8 @@ export default function Library() {
                   </Pressable>}
               </View>
             </View>
-            {!search && <LibraryMasthead count={local.length + (guest ? 0 : books.length)} loading={!localLoaded || (!guest && !cloudLoaded)}
-              tablet={isTablet && height >= 500} />}
-            {resume.length > 0 && !search && (
+            <LibraryMasthead count={entries.length} loading={loading} tablet={isTablet && height >= 500} />
+            {resume.length > 0 && (
               <View style={s.group}>
                 <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Continuar lendo</Text>
                 <ScrollView ref={resumeRail} horizontal showsHorizontalScrollIndicator={false}
@@ -339,57 +405,44 @@ export default function Library() {
                       resumeRail.current?.scrollTo({ x: maxOffset, animated: false });
                     }
                   }}>
-                  {resume.map(({ entry, key, percent, saved }) => <ReadingCard key={key} book={entry} percent={percent}
-                    local={!!entry.local} width={resumeWidth} read={() => read(entry, saved?.volumeId)} dismiss={() => void removeResume(key)} />)}
+                  {resume.map((entry) => <ReadingCard key={entry.key} book={entry} percent={entry.checkpoint.percent}
+                    width={resumeWidth} read={() => read(entry, true)} dismiss={() => void removeResume(entry)} />)}
                 </ScrollView>
               </View>
             )}
-            {!guest && <View style={[s.storage, { borderColor: colors.border }]}>
-              <Lucide name="cloud" size={18} color={colors.muted} accessible={false} />
-              <View style={s.flex}>
-                <View style={s.storageText}>
-                  <Text style={[libraryType.label, { color: colors.text }]}>Armazenamento</Text>
-                  <Text style={[libraryType.caption, { color: colors.secondary }]}>{storage ? `${formatBytes(freeBytes)} disponíveis para envio` : quotaLoaded ? 'Cota indisponível' : 'Carregando cota…'}</Text>
-                </View>
-                {storage && <>
-                  <LibraryProgress value={quotaPercent} label="Armazenamento utilizado" />
-                  <Text style={[libraryType.caption, { color: colors.muted, marginTop: 4 }]}>
-                    {formatBytes(storage.used_bytes)} usados de {formatBytes(storage.max_bytes)}
-                  </Text>
-                </>}
-              </View>
-            </View>}
             <View style={s.group}>
               <View style={s.sectionRow}>
-                <Text accessibilityRole="header" style={[s.flex, libraryType.section, { color: colors.text }]}>Acervo</Text>
-                <LibraryButton label={busy ? 'Aguarde…' : showingLocal ? 'Importar arquivos' : 'Enviar à nuvem'}
-                  icon={showingLocal ? 'file-plus-2' : 'upload'} disabled={busy} onPress={() => showingLocal ? void importBooks(false) : void perform(pickAndUploadBook)} />
+                <Text accessibilityRole="header" style={[s.flex, libraryType.section, { color: colors.text }]}>Meu acervo</Text>
+                <LibraryButton label="Adicionar obra" icon="plus" disabled={busy} onPress={() => setSheet({ kind: 'add' })} />
               </View>
-              {!guest && <View accessibilityRole="tablist" style={[s.tabs, { borderColor: colors.border }]}>
-                {(['cloud', 'local'] as const).map(value => {
-                  const selected = tab === value;
-                  return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected }}
-                    onPress={() => { setTab(value); setQuery(''); }}
-                    style={[s.tab, { borderBottomColor: selected ? colors.accent : 'transparent' }]}>
-                    <Lucide name={value === 'cloud' ? 'cloud' : 'smartphone'} size={16} color={selected ? colors.accent : colors.muted} />
-                    <Text style={[libraryType.label, { color: selected ? colors.accent : colors.muted }]}>{value === 'cloud' ? 'Nuvem' : 'No aparelho'}</Text>
-                  </Pressable>;
-                })}
-              </View>}
               <View style={[s.search, isTablet && s.wideSearch, { backgroundColor: colors.surface, borderColor: colors.controlBorder }]}>
                 <Lucide name="search" color={colors.muted} size={17} accessible={false} />
-                <TextInput accessibilityLabel="Buscar na estante" placeholder={showingLocal ? 'Buscar arquivos locais' : 'Buscar por título ou autor'}
+                <TextInput accessibilityLabel="Buscar na estante" placeholder="Buscar por título ou autor"
                   placeholderTextColor={colors.muted} selectionColor={colors.accent} underlineColorAndroid="transparent"
                   style={[s.input, { color: colors.text }]} value={query} onChangeText={setQuery} returnKeyType="search" />
                 {!!query && <LibraryIconButton icon="x" label="Limpar busca" onPress={() => setQuery('')} />}
+                <LibraryIconButton icon="sliders-horizontal" label={advanced ? 'Filtros avançados, ativos' : 'Filtros avançados'}
+                  color={advanced ? colors.accent : colors.secondary} onPress={() => setSheet({ kind: 'filters' })} />
               </View>
-              {showingLocal && <LocalFolderActions count={folders.size} busy={busy}
-                onImport={Platform.OS === 'android' ? () => void importBooks(true) : undefined}
-                onManage={() => setSheet({ kind: 'folders' })} />}
+              <View accessibilityRole="tablist" accessibilityLabel="Estado da leitura" style={s.tabs}>
+                {readingFilters.map(({ value, label }) => {
+                  const selected = reading === value;
+                  return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected }}
+                    onPress={() => setReading(value)} style={[s.tab, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
+                    <Text style={[libraryType.caption, { color: selected ? colors.accent : colors.secondary }]}>{label}</Text>
+                  </Pressable>;
+                })}
+              </View>
+              {advanced && <View style={s.activeFilters}>
+                <Text style={[libraryType.caption, { color: colors.muted }]}>{filters.category || 'Filtros avançados aplicados'}</Text>
+                <Pressable accessibilityRole="button" onPress={() => setFilters(defaultLibraryFilters)} style={s.clearFilters}>
+                  <Text style={[libraryType.label, { color: colors.accent }]}>Limpar filtros</Text>
+                </Pressable>
+              </View>}
             </View>
           </View>
         }
-        ListEmptyComponent={!(showingLocal ? localLoaded : cloudLoaded) ? (
+        ListEmptyComponent={loading ? (
           <View style={s.group}>
             <ActivityIndicator accessibilityLabel="Carregando a estante" color={colors.accent} />
             <View style={[s.grid, { gap: cardGap }]}>{Array.from({ length: columns }, (_, index) => (
@@ -397,28 +450,29 @@ export default function Library() {
             ))}</View>
           </View>
         ) : <View style={[s.empty, { backgroundColor: colors.surface }]}>
-          <Lucide name={search ? 'search' : cloudError && !showingLocal ? 'cloud-off' : 'book-open'} color={colors.accent} size={26} />
-          <Text style={[libraryType.section, { color: colors.text }]}>{search ? 'Nenhum resultado' : !showingLocal && cloudError ? 'Nuvem indisponível' : 'Estante vazia'}</Text>
-          <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{search ? 'Busque por outro título ou formato.' : showingLocal
-            ? 'Importe um CBR, CBZ, EPUB ou PDF para ler offline.' : cloudError ? 'Puxe para atualizar ou abra a estante no aparelho.' : 'Envie um CBR, CBZ, EPUB ou PDF para começar.'}</Text>
+          <Lucide name={searching ? 'search' : 'book-open'} color={colors.accent} size={26} />
+          <Text style={[libraryType.section, { color: colors.text }]}>{searching ? 'Nenhum resultado' : 'Estante vazia'}</Text>
+          <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{searching ? 'Tente outro termo ou ajuste os filtros.' : cloudError && userId
+            ? 'Adicione um arquivo para ler offline. Quando se conectar, puxe para atualizar a estante.'
+            : 'Adicione um PDF, EPUB, CBR ou CBZ para começar.'}</Text>
         </View>}
-        renderItem={({ item: row }) => 'category' in row ? (
-          <View style={s.category}>
-            <View style={s.flex}>
-              <Text accessibilityRole="header" style={[s.categoryTitle, { color: colors.text }]}>{row.category}</Text>
-              <Text style={[libraryType.caption, { color: colors.muted }]}>{row.count} {row.count === 1 ? 'obra' : 'obras'}</Text>
-            </View>
-            <LibraryIconButton icon="pencil" label={`Editar categoria ${row.category}`} onPress={() => setSheet({ kind: 'category', category: row.category })} />
-          </View>
-        ) : (
+        renderItem={({ item: row }) => (
           <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(150)} style={[s.grid, { gap: cardGap }]}>
-            {row.entries.map(entry => <LibraryBookCard key={entry.key} book={entry} width={cardWidth} progress={entry.progress}
-              read={() => read(entry)} edit={() => edit(entry)} />)}
+            {row.entries.map(entry => <LibraryBookCard key={entry.key} book={entry} width={cardWidth} progress={entry.checkpoint.percent}
+              read={() => read(entry)} edit={() => setSheet({ kind: 'work', entry })} />)}
           </Animated.View>
         )}
       />
-      <LibrarySheets sheet={sheet} onClose={() => setSheet(null)} folders={folders}
-        cover={sheet?.kind === 'cloud' ? covers[sheet.book.id] : sheet?.kind === 'local' ? localCovers[sheet.book.uri] : undefined}
+      <LibrarySheets sheet={visibleSheet} onClose={closeSheet} onOpen={setSheet} folders={folders}
+        cover={visibleSheet?.kind === 'cloud' ? covers[visibleSheet.book.id] : visibleSheet?.kind === 'local' ? localCovers[visibleSheet.book.uri] : undefined}
+        account={guest ? undefined : userId} filters={filters} categories={[...categories].sort(compareChapterTitles)} onFilter={applyFilters}
+        storage={storage} quotaLoaded={quotaLoaded} syncProgress={syncProgress} onChangeSync={changeSync}
+        onStorage={() => { setQuotaLoaded(false); setSheet({ kind: 'storage' }); }}
+        onManageCopies={(location) => { setQuery(''); setReading('all'); applyFilters({ ...defaultLibraryFilters, location }); }}
+        onImport={(folder) => { setSheet(null); void importBooks(folder); }}
+        onCloudAdd={() => { setSheet(null); if (userId && !guest) void perform(() => pickAndUploadBook(userId)); else router.replace('/'); }}
+        onRead={(entry, remote) => read(entry, true, remote)} onVolume={(book) => { setSheet(null); router.push({ pathname: '/volumes', params: { book: book.id } }); }}
+        onUpload={(entry) => void perform(() => uploadCopy(entry))} onPin={(entry) => void perform(() => pinCopy(entry))}
         update={update} onDismissUpdate={closeUpdate} onDownloaded={() => setUpdate(null)} busy={busy}
         perform={perform} notice={notice} notify={notify} dismissNotice={dismissNotice} />
     </SafeAreaView>
@@ -438,20 +492,15 @@ const s = StyleSheet.create({
   photo: { width: '100%', height: '100%' },
   group: { gap: 9 },
   rail: { gap: 10 },
-  storage: { flexDirection: 'row', gap: 10, alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 10 },
-  storageText: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 6, marginBottom: 6 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tabs: { flexDirection: 'row', gap: 18, borderBottomWidth: StyleSheet.hairlineWidth },
-  tab: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 3, borderBottomWidth: 2 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tab: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 8 },
+  activeFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  clearFilters: { minHeight: 44, justifyContent: 'center' },
   search: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
   wideSearch: { width: '100%', maxWidth: 540, alignSelf: 'flex-start' },
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
-  folderActions: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 4 },
-  folderAction: { flex: 1, flexDirection: 'column', justifyContent: 'flex-start', gap: 5, paddingHorizontal: 4, paddingVertical: 9 },
-  folderDivider: { width: StyleSheet.hairlineWidth, marginVertical: 8 },
   grid: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
-  category: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 7 },
-  categoryTitle: { fontSize: 18, fontWeight: '700' },
   empty: { alignItems: 'center', gap: 8, padding: 22, borderRadius: 12 },
   centerText: { textAlign: 'center', maxWidth: 420 },
 });

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
 import type { Session } from '@supabase/supabase-js';
-import { requireSupabase } from '../src/lib/supabase';
+import { getShelfUserId, requireSupabase } from '../src/lib/supabase';
 import { AccountForm, FormField } from '../src/components/AccountForm';
 import { AppSheet } from '../src/components/AppSheet';
 import { LoadingIndicator } from '../src/components/Loading';
@@ -29,11 +29,7 @@ export default function SignIn() {
     let active = true;
     try {
       const client = requireSupabase();
-      client.auth.getSession().then(({ data }) => {
-        if (!active) return;
-        setSession(data.session);
-        if (data.session) router.replace('/library');
-      });
+      void getShelfUserId().then((userId) => { if (active && userId) router.replace('/library'); });
       const { data } = client.auth.onAuthStateChange((event, next) => {
         if (event === 'PASSWORD_RECOVERY') return;
         setSession(next);

@@ -1,26 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Badge, BookIcon, Heading, Screen, Surface, useResponsiveLayout } from '../src/components/atoms';
 import { AppSheet, useFeedback } from '../src/components/AppSheet';
 import { FormField } from '../src/components/AccountForm';
 import { LoadingIndicator } from '../src/components/Loading';
 import { LibraryButton, LibraryIconButton, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
-import { getBookCoverUrl, getBooks } from '../src/lib/library';
-import { requireSupabase } from '../src/lib/supabase';
+import { getBookCoverUrl } from '../src/lib/library';
+import { getShelfUserId, requireSupabase } from '../src/lib/supabase';
+import { readCloudCatalog, readVolumeCatalog, refreshCloudCatalog, saveVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
 import type { Book } from '../src/lib/types';
 
 import { WallpaperHero } from '../src/components/WallpaperHero';
 import { wallpapers } from '../src/config/wallpapers';
 
-type Volume = {
-  id: string;
-  title: string;
-  author: string;
-  chapters: { book_id: string; chapter_number: number; title: string }[];
-};
-
 export default function Volumes() {
+  const { book } = useLocalSearchParams<{ book?: string }>();
   const { isTablet, isLargeTablet, height, contentPadding, contentWidth, maxContentWidth } = useResponsiveLayout();
 
   const { colors } = useLibraryTheme();
@@ -29,7 +24,7 @@ export default function Volumes() {
   const [formError, setFormError] = useState('');
   const [covers, setCovers] = useState<Record<string, string | null>>({});
   const [books, setBooks] = useState<Book[]>([]);
-  const [volumes, setVolumes] = useState<Volume[]>([]);
+  const [volumes, setVolumes] = useState<ShelfVolume[]>([]);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -37,10 +32,18 @@ export default function Volumes() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    let hasCache = false;
     try {
+      const userId = await getShelfUserId();
+      if (!userId) throw new Error('Entre na sua conta para consultar os volumes.');
+      const [cached, savedVolumes] = await Promise.all([readCloudCatalog(userId), readVolumeCatalog(userId)]);
+      hasCache = savedVolumes.length > 0;
+      setBooks(cached.books);
+      setVolumes(savedVolumes);
+      if (hasCache) setLoading(false);
       const client = requireSupabase();
       const [bookList, vResult] = await Promise.all([
-        getBooks(),
+        refreshCloudCatalog(userId),
         client
           .from('book_volumes')
           .select('id,title,author')
@@ -58,18 +61,18 @@ export default function Volumes() {
       if (cResult.error) throw cResult.error;
 
       setBooks(
-        bookList.filter((b) =>
+        bookList.books.filter((b) =>
           ['pdf', 'cbr', 'cbz', 'epub'].includes(b.file_type.toLowerCase())
         )
       );
-      setVolumes(
-        (vResult.data ?? []).map((v) => ({
+      const loaded = (vResult.data ?? []).map((v) => ({
           ...v,
           chapters: (cResult.data ?? []).filter((c) => c.volume_id === v.id),
-        }))
-      );
+      }));
+      setVolumes(loaded);
+      void saveVolumeCatalog(userId, loaded).catch(() => {});
     } catch (e) {
-      notify(
+      if (!hasCache) notify(
         'Volumes indisponíveis',
         e instanceof Error ? e.message : 'Confira a configuração do Supabase.'
       );
@@ -150,7 +153,7 @@ export default function Volumes() {
     }
   }
 
-  async function remove(volume: Volume) {
+  async function remove(volume: ShelfVolume) {
     if (volume.chapters.length) {
       notify(
         'Volume com obras vinculadas',
@@ -168,6 +171,7 @@ export default function Volumes() {
 
   const back = () => router.canGoBack() ? router.back() : router.replace('/library');
   const closeForm = () => { if (!busy) setCreating(false); };
+  const shown = book ? volumes.filter((volume) => volume.chapters.some((chapter) => chapter.book_id === book)) : volumes;
   return <Screen>
     <ScrollView contentContainerStyle={[s.page, { maxWidth: maxContentWidth, paddingHorizontal: contentPadding }]}>
       <View style={s.row}>
@@ -178,15 +182,20 @@ export default function Volumes() {
         <Text style={[libraryType.body, s.heroCopy, { color: libraryInk.softOnHero }]}>Agrupe suas obras e escolha a ordem dos capítulos.</Text>
       </WallpaperHero>
       <View style={s.section}>
-        <Text accessibilityRole="header" style={[libraryType.section, s.grow, { color: colors.text }]}>{loading ? 'Coleção' : volumes.length === 1 ? '1 volume' : `${volumes.length} volumes`}</Text>
-        <LibraryButton label="Criar volume" icon="plus" onPress={() => { setFormError(''); setCreating(true); }} />
+        <Text accessibilityRole="header" style={[libraryType.section, s.grow, { color: colors.text }]}>{book ? 'Volumes da obra'
+          : loading ? 'Coleção' : shown.length === 1 ? '1 volume' : `${shown.length} volumes`}</Text>
+        <LibraryButton label="Criar volume" icon="plus" onPress={() => {
+          if (book && books.some((entry) => entry.id === book)) setSelected((previous) => previous.includes(book) ? previous : [book, ...previous]);
+          setFormError(''); setCreating(true);
+        }} />
       </View>
-      {loading ? <LoadingIndicator label="Carregando volumes…" /> : !volumes.length && <Surface style={s.empty}>
-        <BookIcon size={30} /><Heading>Sua coleção de volumes</Heading>
+      {!!book && <LibraryButton label="Ver todos os volumes" variant="quiet" onPress={() => router.setParams({ book: '' })} />}
+      {loading ? <LoadingIndicator label="Carregando volumes…" /> : !shown.length && <Surface style={s.empty}>
+        <BookIcon size={30} /><Heading>{book ? 'Obra sem volume' : 'Sua coleção de volumes'}</Heading>
         <Text style={[libraryType.body, s.center, { color: colors.secondary }]}>Escolha duas ou mais obras da estante para ler em sequência.</Text>
       </Surface>}
       <View style={[s.volumeGrid, isLargeTablet && s.volumeGridWide]}>
-      {volumes.map(volume => {
+      {shown.map(volume => {
         const cover = covers[volume.chapters[0]?.book_id];
         return <Surface key={volume.id} style={[s.volume, isLargeTablet && { width: (contentWidth - 14) / 2 }]}>
           <View style={s.row}>

@@ -14,6 +14,11 @@ export type LocalBook = {
   category?: string;
   folder?: { uri: string; name: string };
   customCover?: string;
+  offlineCover?: string;
+  title?: string;
+  author?: string;
+  cloud?: { id: string; userId: string; downloaded?: boolean };
+  copyRemoved?: boolean;
   lastModified?: number;
   mimeType?: string;
   removed?: boolean;

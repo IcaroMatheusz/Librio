@@ -12,7 +12,9 @@ const { outputFiles } = buildSync({
 test('seleção SAF, índice offline, duplicatas, categorias e progresso', async () => {
   const storage = new Map();
   const files = new Map();
+  const folders = new Map();
   let picked;
+  let directoryUri;
   const reads = [];
   class Entry {
     constructor(...parts) { this.uri = parts.map(p => p.uri ?? p).join('/'); }
@@ -22,6 +24,10 @@ test('seleção SAF, índice offline, duplicatas, categorias e progresso', async
     create() {}
     delete() { files.delete(this.uri); }
     copy(target) { files.set(target.uri, this.size); }
+  }
+  class Directory extends Entry {
+    get name() { return decodeURIComponent(super.name).split(/[:/]/).pop(); }
+    list() { return folders.get(this.uri) ?? []; }
   }
   const dependencies = {
     '@react-native-async-storage/async-storage': {
@@ -33,8 +39,10 @@ test('seleção SAF, índice offline, duplicatas, categorias e progresso', async
       if (picked instanceof Error) throw picked;
       return picked;
     } },
-    'expo-file-system': { File: Entry, Directory: Entry, Paths: { document: 'file:///private' } },
-    'expo-file-system/legacy': {}, 'react-native': { Platform: { OS: 'android' } },
+    'expo-file-system': { File: Entry, Directory, Paths: { document: 'file:///private' } },
+    'expo-file-system/legacy': { StorageAccessFramework: {
+      requestDirectoryPermissionsAsync: async () => ({ granted: !!directoryUri, directoryUri }),
+    } }, 'react-native': { Platform: { OS: 'android' } },
     expo: { requireOptionalNativeModule: () => ({ copyDocument: async (uri, target) => {
       reads.push(uri);
       if (!files.has(uri)) throw Error('access denied');
@@ -79,4 +87,36 @@ test('seleção SAF, índice offline, duplicatas, categorias e progresso', async
   assert.equal(await lib.importLocalFiles(), null);
   picked = Error('provider failure');
   await assert.rejects(lib.importLocalFiles(), /provider failure/);
+
+  directoryUri = 'content://provider/tree/primary%3AColecao';
+  const folder = new Directory(directoryUri, 'document/primary%3AColecao%2FSerie');
+  const chapter2 = new Entry(directoryUri, 'document/primary%3AColecao%2FSerie', '2.cbz');
+  const chapter10 = new Entry(directoryUri, 'document/primary%3AColecao%2FSerie', '10.cbz');
+  files.set(chapter2.uri, 80);
+  files.set(chapter10.uri, 90);
+  folders.set(directoryUri, [folder]);
+  folders.set(folder.uri, [chapter10, chapter2]);
+  assert.equal((await lib.importLocalFolder()).imported, 2);
+  const withFolder = await lib.readRememberedLocalFiles();
+  const firstChapter = withFolder.find((entry) => entry.name === '2.cbz');
+  assert.equal(lib.localFolder(firstChapter).uri, directoryUri);
+  assert.equal(lib.localChapters(withFolder, firstChapter).next.name, '10.cbz');
+
+  const cloud = { id: 'remote-1', user_id: 'account-a', title: 'Quadrinho', author: '', file_type: 'CBZ' };
+  const file = new Entry('file:///download.cbz');
+  files.set(file.uri, 15);
+  const cached = await lib.storeOfflineCloudCopy(cloud, file);
+  assert.ok(lib.getLocalFile(cached));
+  assert.equal((await lib.readRememberedLocalFiles('account-b')).some((item) => item.cloud?.id === cloud.id), false);
+  assert.equal((await lib.readRememberedLocalFiles()).some((item) => item.cloud?.id === cloud.id), false);
+  lib = restart();
+  const fromRestart = (await lib.readRememberedLocalFiles('account-a')).find((item) => item.cloud?.id === cloud.id);
+  assert.ok(lib.getLocalFile(fromRestart));
+  await lib.removeManagedLocalCopy(fromRestart, cloud);
+  const removed = (await lib.readRememberedLocalFiles('account-a')).find((item) => item.cloud?.id === cloud.id);
+  assert.equal(lib.getLocalFile(removed), null);
+  assert.equal(files.get(file.uri), 15);
+  const downloadedAgain = await lib.storeOfflineCloudCopy(cloud, file, removed);
+  assert.ok(lib.getLocalFile(downloadedAgain));
+  assert.equal(lib.localProgressKey(downloadedAgain), lib.localProgressKey(cached));
 });

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Image, Pressable, Text, View, StyleSheet } from 'react-native';
 import { FormScrollView } from '../src/components/FormScrollView';
-import Animated, { FadeInDown, useReducedMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { IconButton } from '../src/components/IconButton';
 import { LoadingIndicator, Skeleton, SkeletonBlock } from '../src/components/Loading';
@@ -13,7 +13,7 @@ import { FormField } from '../src/components/AccountForm';
 import { libraryInk, themedStyles, useLibraryTheme } from '../src/design/libraryTheme';
 import { WallpaperHero } from '../src/components/WallpaperHero';
 import { wallpapers } from '../src/config/wallpapers';
-import { changeAvatar, formatBytes, getProfile, saveProfile, type StorageInfo } from '../src/lib/account';
+import { changeAvatar, getProfile, saveProfile } from '../src/lib/account';
 import { requireSupabase } from '../src/lib/supabase';
 
 export default function ProfilePage() {
@@ -24,7 +24,6 @@ export default function ProfilePage() {
   const { isLargeTablet: isTablet, contentPadding, maxContentWidth } = useResponsiveLayout();
   const { fade, slide, open: openPreferences } = useReaderSettings();
   const [avatar, setAvatar] = useState<string | null>(null);
-  const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -41,7 +40,6 @@ export default function ProfilePage() {
       if (request !== revision.current) return;
       setUsername(account.profile.username);
       setAvatar(account.avatarUrl);
-      setStorage(account.storage);
       setEmail(account.email);
       setLoaded(true);
     } catch {
@@ -85,11 +83,6 @@ export default function ProfilePage() {
     if (error) notify('Não foi possível sair', error.message);
     else router.replace('/');
   }
-
-  const percent = storage?.max_bytes ? Math.min(100, Math.max(0, storage.used_bytes / storage.max_bytes * 100)) : 0;
-  const meter = useSharedValue(0);
-  const fill = useAnimatedStyle(() => ({ width: `${meter.value}%` as `${number}%` }));
-  useEffect(() => { meter.set(reduced ? percent : withTiming(percent, { duration: 200 })); }, [meter, percent, reduced]);
 
   return (
     <Screen>
@@ -159,17 +152,14 @@ export default function ProfilePage() {
             </Animated.View>
 
             <View style={[s.aside, isTablet && s.flex]}>
-              <Animated.View entering={reduced ? undefined : FadeInDown.duration(180)} style={s.card}>
-                <SectionHeading icon="cloud" title="Armazenamento na nuvem" />
-                {storage ? (
-                  <>
-                    <Text style={s.space}>{formatBytes(Math.max(0, storage.max_bytes - storage.used_bytes))} livres</Text>
-                    <Text style={s.body}>{formatBytes(storage.used_bytes)} de {formatBytes(storage.max_bytes)} usados</Text>
-                    <View style={s.track} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
-                      <Animated.View style={[s.fill, fill]} />
-                    </View>
-                  </>
-                ) : <LoadingIndicator label="Carregando armazenamento…" />}
+              <Animated.View entering={reduced ? undefined : FadeInDown.duration(180)}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Armazenamento e sincronização"
+                  onPress={() => router.navigate({ pathname: '/library', params: { settings: 'storage' } })}
+                  style={({ pressed }) => [s.card, s.preference, pressed && s.avatarPressed]}>
+                  <View style={s.icon}><Lucide name="hard-drive" color={colors.accent} size={19} accessible={false} /></View>
+                  <Text style={[s.sectionTitle, s.identityCopy]}>Armazenamento e sincronização</Text>
+                  <Lucide name="chevron-right" color={colors.muted} size={18} accessible={false} />
+                </Pressable>
               </Animated.View>
 
               <Animated.View entering={reduced ? undefined : FadeInDown.duration(180)}>
@@ -195,7 +185,7 @@ export default function ProfilePage() {
   );
 }
 
-function SectionHeading({ title, icon }: { title: string; icon: 'circle-user-round' | 'lock-keyhole' | 'cloud' }) {
+function SectionHeading({ title, icon }: { title: string; icon: 'circle-user-round' | 'lock-keyhole' }) {
   const s = useStyles();
   const { colors } = useLibraryTheme();
   return (
@@ -235,8 +225,5 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fields: { gap: 10 },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 4 },
   save: { marginTop: 4 },
-  space: { color: colors.progress, fontSize: 21, fontWeight: '900', marginTop: 12 },
-  track: { height: 6, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.inset, marginTop: 10 },
-  fill: { backgroundColor: colors.progress, height: '100%' },
   preference: { flexDirection: 'row', alignItems: 'center', gap: 9 },
 }));

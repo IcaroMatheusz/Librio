@@ -12,10 +12,11 @@ import { Action, BookIcon, useResponsiveLayout } from '../../src/components/atom
 import ComicReader from '../../src/components/ComicReader';
 import PdfReader, { type ReadingMode } from '../../src/components/PdfReader';
 import RarExtractor from '../../src/components/RarExtractor';
-import { getBookProgress, getBookUrl, markBookOpened, saveBookProgress } from '../../src/lib/library';
-import { getLocalFile, localChapters, localProgressKey, readRememberedLocalFiles, reconnectLocalBook } from '../../src/lib/local';
+import { cachedCloudFile, cachedVolumeOrder, cloudVolumeOrder, downloadCloudBook, flushCloudPosition, readSyncPreference } from '../../src/lib/cloudShelf';
+import { hasCloudLink, hasReadingPosition, latestCheckpoint } from '../../src/lib/libraryEntries';
+import { resolveLibraryReading } from '../../src/lib/libraryAccess';
+import { getLocalFile, localChapters, localProgressKey, localTitle, reconnectLocalBook } from '../../src/lib/local';
 import { extractNativeComic, indexComicZip, readEpubHtml, type IndexedComic, type ReaderPage } from '../../src/lib/reader';
-import { requireSupabase } from '../../src/lib/supabase';
 import { getReadingFormat, type Book, type LocalBook, type ReadingFormat } from '../../src/lib/types';
 import { estimateRemaining, sampleReadingPace, type ReadingPace } from '../../src/lib/readingPace';
 import { saveAutomaticCover } from '../../src/lib/localCovers';
@@ -30,8 +31,8 @@ import type { PageCommand } from '../../src/lib/pageNavigation';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
 import { nativeMedia } from '../../src/lib/nativeMedia';
 
-type Source = { file: File; format: ReadingFormat; title: string; key: string; cloudId?: string; localBook?: LocalBook };
-type Target = { id: string; uri?: string; volume?: string };
+type Source = { file: File; format: ReadingFormat; title: string; key: string; book?: Book; localBook?: LocalBook; sync?: boolean; resumeEstimate?: string };
+type Target = { id: string; uri?: string; volume?: string; offline?: string; remote?: string };
 type Chapters = { previous?: Target; next?: Target; count: number; index: number };
 type ReadingControls = {
   mode: ReadingMode;
@@ -60,58 +61,28 @@ function externalSessionFile() {
   return new File(folder, `${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
 }
 
-const cloudDownloads = new Map<string, Promise<File>>();
-const cloudProgressWrites = new Map<string, Promise<void>>();
-
-async function cacheCloudBook(book: Book, format: ReadingFormat) {
-  const folder = new Directory(Paths.cache, 'librio-reader-v2');
-  folder.create({ idempotent: true, intermediates: true });
-  const target = new File(folder, `${book.id}.${format}`);
-  if (target.exists && target.size > 0) return target;
-  const pending = cloudDownloads.get(book.id);
-  if (pending) return pending;
-
-  const temp = new File(folder, `${book.id}.part`);
-  const download = (async () => {
-    try {
-      const url = await getBookUrl(book);
-      await File.downloadFileAsync(url, temp, { idempotent: true });
-      if (!temp.size) throw new Error('Download vazio');
-      await temp.move(target, { overwrite: true });
-      return target;
-    } finally {
-      cloudDownloads.delete(book.id);
-      if (temp.exists && temp.uri !== target.uri) temp.delete();
-    }
-  })();
-  cloudDownloads.set(book.id, download);
-  return download;
-}
-
-async function loadCheckpoint(source: Source) {
-  const device = await readCheckpoint(source.key);
-  if (!source.cloudId) return device;
-  await cloudProgressWrites.get(source.key);
-  const cloud = boundPercent(await getBookProgress(source.cloudId).catch(() => device.percent));
-  return cloud === device.percent ? device : { ...device, percent: cloud, page: undefined, epubWord: undefined };
+async function loadCheckpoint(source: Source, remote?: Checkpoint) {
+  const [device, local] = await Promise.all([readCheckpoint(source.key),
+    source.book && source.localBook ? readCheckpoint(localProgressKey(source.localBook)) : undefined]);
+  if (source.resumeEstimate && !hasReadingPosition(device)) {
+    const otherCopy = await readCheckpoint(source.resumeEstimate);
+    return { percent: latestCheckpoint(otherCopy, remote).percent };
+  }
+  return latestCheckpoint(device, local, source.sync ? remote : undefined);
 }
 
 function saveCheckpoint(source: Source, checkpoint: Checkpoint, syncCloud: boolean) {
   if (!source.key) return;
-  void recordReading(source.key, checkpoint).catch(() => {});
-  const bookId = source.cloudId;
-  if (!bookId || !syncCloud) return;
-  const write = (cloudProgressWrites.get(source.key) ?? Promise.resolve())
-    .then(() => saveBookProgress(bookId, checkpoint.percent).catch(() => {}));
-  cloudProgressWrites.set(source.key, write);
-  void write.then(() => {
-    if (cloudProgressWrites.get(source.key) === write) cloudProgressWrites.delete(source.key);
-  });
+  if (source.book && source.localBook) void recordReading(localProgressKey(source.localBook), { ...checkpoint, pendingCloud: false }).catch(() => {});
+  const saved = { ...checkpoint, pendingCloud: !!source.sync && (syncCloud || checkpoint.pendingCloud) };
+  void recordReading(source.key, saved).then(() => {
+    if (source.book && saved.pendingCloud) return flushCloudPosition(source.book, saved);
+  }).catch(() => {});
 }
 
 export default function Reader() {
-  const { id, uri, volume } = useLocalSearchParams<{ id: string; uri?: string; volume?: string }>();
-  return <ReaderSequence key={JSON.stringify([id, uri, volume])} initial={{ id, uri, volume }} />;
+  const { id, uri, volume, offline, remote } = useLocalSearchParams<Target>();
+  return <ReaderSequence key={JSON.stringify([id, uri, volume, offline, remote])} initial={{ id, uri, volume, offline, remote }} />;
 }
 
 function ReaderSequence({ initial }: { initial: Target }) {
@@ -126,7 +97,7 @@ function ReaderSequence({ initial }: { initial: Target }) {
     openChapter={(target, edge) => setSelection((current) => ({ target, edge, revision: current.revision + 1 }))} />;
 }
 
-function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
+function ReadingSession({ id, uri, volume, offline, remote, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
   Target & ReadingControls & { edge?: ChapterEdge; retry: () => void; openChapter: (target: Target, edge: ChapterEdge) => void }) {
   const s = useStyles();
   const { height: windowHeight, isTablet } = useResponsiveLayout();
@@ -185,6 +156,7 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
     void (async () => {
       try {
         let opened: Source;
+        let remoteCheckpoint: Checkpoint | undefined;
         if (id === 'external') {
           if (!uri || !nativeMedia?.openExternalPdf) throw new Error('PDF indisponível');
           temporaryPdf = externalSessionFile();
@@ -197,65 +169,61 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
             copyingPdf = false;
             if (!active && temporaryPdf.exists) temporaryPdf.delete();
           }
-        } else if (uri) {
-          const books = await readRememberedLocalFiles();
-          const book = books.find((entry) => entry.uri === uri || entry.sourceUri === uri);
-          if (!book) {
-            if (active) setError('Este item saiu da estante. Importe o arquivo novamente.');
-            return;
-          }
-          const neighbors = localChapters(books, book);
-          if (active) setChapters({
-            index: neighbors.index, count: neighbors.count,
-            previous: neighbors.previous && { id: 'local', uri: neighbors.previous.uri },
-            next: neighbors.next && { id: 'local', uri: neighbors.next.uri },
-          });
-          const file = getLocalFile(book);
-          if (!file) {
+        } else {
+          const selection = await resolveLibraryReading(id, uri, offline === '1', remote === '1');
+          const { localBook, book } = selection;
+          const localFile = localBook && getLocalFile(localBook);
+          const linked = hasCloudLink(localBook, book);
+          const cloudSource = book && (!localFile || linked) ? book : undefined;
+          const sync = book && await readSyncPreference(book.user_id);
+          remoteCheckpoint = sync ? selection.cloudCheckpoint : undefined;
+          const format = localFile && localBook ? localBook.format : getReadingFormat(book?.file_type);
+          if (!format) {
             if (active) {
-              setRecover(book);
-              setError('Selecione o arquivo original para recuperar a leitura e salvá-lo no Librio.');
+              if (localBook) setRecover(localBook);
+              setError(localBook ? 'Selecione o arquivo original para recuperar a leitura e salvá-lo no Librio.'
+                : 'Esta obra está indisponível. Confira o acervo e tente novamente.');
             }
             return;
           }
-          opened = { file, format: book.format, title: book.name.replace(/\.[^.]+$/, ''), key: localProgressKey(book), localBook: book };
-        } else {
-          if (!id || id === 'local') throw new Error('Obra não identificada');
-          const { data, error: loadError } = await requireSupabase().from('books').select('*').eq('id', id).single();
-          if (loadError) throw loadError;
-          const book = data as Book;
-          const format = getReadingFormat(book.file_type);
-          if (!format) {
-            if (active) setError('O leitor aceita arquivos CBR, CBZ, EPUB e PDF.');
-            return;
+          if (localBook && !volume) {
+            const neighbors = localChapters(selection.local, localBook);
+            if (active) setChapters({
+              index: neighbors.index, count: neighbors.count,
+              previous: neighbors.previous && { id: 'local', uri: neighbors.previous.uri, offline },
+              next: neighbors.next && { id: 'local', uri: neighbors.next.uri, offline },
+            });
           }
-          if (active) setStatus('Baixando da nuvem…');
-          const file = await cacheCloudBook(book, format);
-          opened = { file, format, title: book.title, key: cloudProgressKey(book.id), cloudId: book.id };
+          let file = localFile || (book && cachedCloudFile(book));
+          if (!file && book) {
+            if (active) setStatus('Preparando a obra…');
+            file = await downloadCloudBook(book);
+          }
+          if (!file) throw new Error('Arquivo indisponível');
+          opened = { file, format, title: localBook?.title ?? book?.title ?? localTitle(localBook?.name ?? ''),
+            key: cloudSource ? cloudProgressKey(cloudSource.id) : localBook ? localProgressKey(localBook) : '',
+            book: cloudSource, localBook: localFile || linked ? localBook : undefined, sync: !!cloudSource && sync,
+            resumeEstimate: book && !cloudSource ? cloudProgressKey(book.id) : undefined };
+          if (volume && book) {
+            const showOrder = (order: string[]) => {
+              const neighbors = adjacentChapters(order, book.id);
+              if (active && neighbors.index >= 0) setChapters({
+                index: neighbors.index, count: neighbors.count,
+                previous: neighbors.previous ? { id: neighbors.previous, volume } : undefined,
+                next: neighbors.next ? { id: neighbors.next, volume } : undefined,
+              });
+            };
+            showOrder(await cachedVolumeOrder(book.user_id, volume));
+            void cloudVolumeOrder(book.user_id, volume).then(showOrder).catch(() => {});
+          }
         }
 
-        if (volume && opened.cloudId) {
-          const { data } = await requireSupabase().from('volume_chapters').select('book_id')
-            .eq('volume_id', volume).order('chapter_number');
-          const ordered = data?.map(({ book_id }) => book_id) ?? [];
-          const neighbors = adjacentChapters(ordered, opened.cloudId);
-          if (active && neighbors.index >= 0) setChapters({
-            index: neighbors.index, count: neighbors.count,
-            previous: neighbors.previous && { id: neighbors.previous, volume },
-            next: neighbors.next && { id: neighbors.next, volume },
-          });
-        }
-
-        const saved: Checkpoint = opened.key ? await loadCheckpoint(opened) : { percent: 0 };
+        const saved: Checkpoint = opened.key ? await loadCheckpoint(opened, remoteCheckpoint) : { percent: 0 };
         if (!active) return;
         checkpoint.current = saved;
         setPercent(edge === 'start' ? 0 : edge === 'end' ? 100 : saved.percent);
         if (saved.pace) setPace(saved.pace);
         setPage(saved.page ?? 1);
-        if (opened.cloudId) {
-          await markBookOpened(opened.cloudId).catch(() => {});
-          if (!active) return;
-        }
         setSource(opened);
         if (opened.format === 'pdf') {
           setStatus('Renderizando o PDF…');
@@ -324,7 +292,7 @@ function ReadingSession({ id, uri, volume, edge, retry, openChapter, mode, setMo
         void indexed.close().finally(() => { if (extracted?.exists) extracted.delete(); }).catch(() => {});
       } else if (!processing && extracted?.exists) extracted.delete();
     };
-  }, [id, uri, volume, edge, initialFont, showComic]);
+  }, [id, uri, volume, offline, remote, edge, initialFont, showComic]);
 
   const needsComicLayout = mode === 'vertical' && !!comicIndex && pages.length === 0;
   useEffect(() => {

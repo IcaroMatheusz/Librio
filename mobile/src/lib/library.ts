@@ -3,33 +3,46 @@ import { File } from 'expo-file-system';
 import { requireSupabase } from './supabase';
 import { getReadingFormat, type Book } from './types';
 
-export async function getBooks(): Promise<Book[]> {
-  const { data, error } = await requireSupabase().from('books').select('*').order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as Book[];
+export async function getBooks(userId?: string): Promise<Book[]> {
+  const books: Book[] = [];
+  for (let offset = 0;; offset += 250) {
+    let query = requireSupabase().from('books').select('*');
+    if (userId) query = query.eq('user_id', userId);
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id').range(offset, offset + 249);
+    if (error) throw error;
+    books.push(...(data ?? []) as Book[]);
+    if (!data || data.length < 250) return books;
+  }
 }
 
-export async function pickAndUploadBook(): Promise<void> {
+export async function pickAndUploadBook(userId?: string): Promise<Book | undefined> {
   const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
   if (result.canceled) return;
   const asset = result.assets[0];
   const extension = getReadingFormat(asset.name.split('.').pop());
-  if (!extension) throw new Error('Formato nÃ£o suportado.');
+  if (!extension) throw new Error('Formato não suportado.');
+  return uploadBook(new File(asset.uri), { title: asset.name.replace(/\.[^.]+$/, ''), format: extension, mimeType: asset.mimeType, userId });
+}
+
+export async function uploadBook(file: File, options: { title: string; author?: string; format: string; mimeType?: string; userId?: string }) {
   const client = requireSupabase();
   const { data: { user } } = await client.auth.getUser();
-  if (!user) throw new Error('Sua sessÃ£o expirou. Entre novamente.');
-  const bytes = asset.size ?? new File(asset.uri).size;
+  if (!user || (options.userId && options.userId !== user.id)) throw new Error('Sua sessão expirou. Entre novamente.');
+  const bytes = file.size;
+  if (!bytes) throw new Error('O arquivo está vazio ou indisponível.');
   const { data: storage, error: storageError } = await client.from('user_storage').select('used_bytes,max_bytes').eq('user_id', user.id).maybeSingle();
   if (storageError) throw storageError;
   const maxBytes = storage?.max_bytes ?? 104857600;
   const usedBytes = storage?.used_bytes ?? 0;
-  if (usedBytes + bytes > maxBytes) throw new Error('Este arquivo ultrapassa o espaÃ§o disponÃ­vel na sua biblioteca.');
+  if (usedBytes + bytes > maxBytes) throw new Error('Este arquivo ultrapassa o espaço disponível na sua biblioteca.');
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  const path = `${user.id}/${id}.${extension}`;
-  const body = await new File(asset.uri).arrayBuffer();
-  const { error: uploadError } = await client.storage.from('books').upload(path, body, { contentType: asset.mimeType ?? 'application/octet-stream', upsert: false });
+  const path = `${user.id}/${id}.${options.format}`;
+  const body = await file.arrayBuffer();
+  const { error: uploadError } = await client.storage.from('books').upload(path, body, { contentType: options.mimeType ?? 'application/octet-stream', upsert: false });
   if (uploadError) throw uploadError;
-  const { error } = await client.from('books').insert({ id, user_id: user.id, title: asset.name.replace(/\.[^.]+$/, ''), author: '', description: null, cover_url: null, file_path: path, file_type: extension, file_size: asset.size ?? body.byteLength });
+  const book = { id, user_id: user.id, title: options.title, author: options.author ?? '', description: null,
+    cover_url: null, file_path: path, file_type: options.format, file_size: body.byteLength };
+  const { error } = await client.from('books').insert(book);
   if (error) {
     await client.storage.from('books').remove([path]);
     throw error;
@@ -40,6 +53,7 @@ export async function pickAndUploadBook(): Promise<void> {
     await client.storage.from('books').remove([path]);
     throw quotaError;
   }
+  return { ...book, created_at: new Date().toISOString() } satisfies Book;
 }
 
 export async function removeBook(book: Book) {
@@ -132,31 +146,15 @@ export async function getBookCoverUrl(book: Book): Promise<string | null> {
   return data.signedUrl;
 }
 
-export async function getBookProgress(bookId: string): Promise<number> {
-  const { data, error } = await requireSupabase().from('reading_progress').select('progress').eq('book_id', bookId).maybeSingle();
-  if (error) throw error;
-  return data?.progress ?? 0;
-}
-
-export async function markBookOpened(bookId: string) {
+export async function saveBookProgress(bookId: string, progress: number, readAt = Date.now(), expectedUser?: string) {
   const client = requireSupabase();
   const { data: { user } } = await client.auth.getUser();
-  if (!user) throw new Error('Sua sessÃ£o expirou. Entre novamente.');
-  const { data: previous, error: readError } = await client.from('reading_progress').select('progress').eq('book_id', bookId).maybeSingle();
-  if (readError) throw readError;
-  const { error } = await client.from('reading_progress').upsert({ book_id: bookId, user_id: user.id, progress: previous?.progress ?? 0, last_read_at: new Date().toISOString() }, { onConflict: 'book_id' });
-  if (error) throw error;
-}
-
-export async function saveBookProgress(bookId: string, progress: number) {
-  const client = requireSupabase();
-  const { data: { user } } = await client.auth.getUser();
-  if (!user) throw new Error('Sua sessão expirou. Entre novamente.');
+  if (!user || (expectedUser && user.id !== expectedUser)) throw new Error('Sua sessão expirou. Entre novamente.');
   const { error } = await client.from('reading_progress').upsert({
     book_id: bookId,
     user_id: user.id,
     progress: Math.max(0, Math.min(100, Math.round(progress))),
-    last_read_at: new Date().toISOString(),
+    last_read_at: new Date(readAt).toISOString(),
   }, { onConflict: 'book_id' });
   if (error) throw error;
 }

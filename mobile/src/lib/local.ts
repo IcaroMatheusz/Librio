@@ -4,7 +4,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { StorageAccessFramework } from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { nativeMedia } from './nativeMedia';
-import { getReadingFormat, type LocalBook } from './types';
+import { getReadingFormat, type Book, type LocalBook } from './types';
 import { adjacentChapters, compareChapterTitles } from './chapterNavigation';
 
 const INDEX_KEY = 'librio:local-library:v2';
@@ -61,8 +61,8 @@ function updateIndex<T>(action: (books: LocalBook[]) => Promise<T> | T) {
   return operation;
 }
 
-export async function readRememberedLocalFiles() {
-  return (await readIndex()).filter((book) => !book.removed);
+export async function readRememberedLocalFiles(userId?: string) {
+  return (await readIndex()).filter((book) => !book.removed && (!book.cloud?.downloaded || book.cloud.userId === userId));
 }
 
 export function localChapters(books: LocalBook[], current: LocalBook) {
@@ -94,13 +94,30 @@ function privateFile(directory: Directory, name: string) {
 }
 
 export function getLocalFile(book: LocalBook) {
-  if (!book.uri.startsWith('file://') || !book.uri.includes('/librio-local-files/')) return null;
+  if (book.copyRemoved || !book.uri.startsWith('file://') || !book.uri.includes('/librio-local-files/')) return null;
   try { return privateFile(libraryFolder(), decodeURIComponent(book.uri.split('/').pop() ?? '')); }
   catch { return null; }
 }
 
 export function getCustomCover(book: LocalBook) {
   return book.customCover ? privateFile(coversFolder(), book.customCover)?.uri : undefined;
+}
+
+export function getOfflineCover(book: LocalBook) {
+  return book.offlineCover ? privateFile(coversFolder(), book.offlineCover)?.uri : undefined;
+}
+
+export async function saveOfflineCover(copy: LocalBook, url: string) {
+  const folder = coversFolder();
+  folder.create({ idempotent: true, intermediates: true });
+  const target = new File(folder, `offline-${Date.now()}-${Math.random().toString(36).slice(2)}.img`);
+  await File.downloadFileAsync(url, target);
+  if (!target.size) return;
+  await updateIndex((books) => {
+    const current = books.find((book) => book.uri === copy.uri && book.cloud?.userId === copy.cloud?.userId && !book.removed);
+    if (current) current.offlineCover = target.name;
+  });
+  return target.uri;
 }
 
 export function changeLocalCategory(uri: string, value: string) {
@@ -111,10 +128,10 @@ export function changeLocalCategory(uri: string, value: string) {
   });
 }
 
-export function renameLocalCategory(category: string, value: string) {
+export function renameLocalCategory(category: string, value: string, userId?: string) {
   const name = validCategory(value);
   return updateIndex((books) => {
-    for (const book of books) if (localCategory(book) === category) book.category = name;
+    for (const book of books) if ((!book.cloud?.downloaded || book.cloud.userId === userId) && localCategory(book) === category) book.category = name;
   });
 }
 
@@ -124,14 +141,53 @@ function validCategory(value: string) {
   return category;
 }
 
-export function removeLocalSelection(selection: { uri: string } | { folder: string } | { category: string }) {
+export function removeLocalSelection(selection: { uri: string } | { folder: string } | { category: string }, userId?: string) {
   return updateIndex((books) => {
     for (const book of books) {
+      if (book.cloud?.downloaded && book.cloud.userId !== userId) continue;
       if ('uri' in selection ? book.uri === selection.uri
         : 'folder' in selection ? localFolder(book)?.uri === selection.folder
         : localCategory(book) === selection.category) book.removed = true;
     }
   });
+}
+
+export function updateLocalInfo(uri: string, title: string, author: string) {
+  const name = title.trim();
+  if (!name || name.length > 200 || author.trim().length > 160) throw new Error('Confira o título e o nome do autor.');
+  return updateIndex((books) => {
+    const book = books.find((item) => item.uri === uri && !item.removed);
+    if (!book) throw new Error('A obra não está na estante.');
+    book.title = name;
+    book.author = author.trim();
+  });
+}
+
+export function linkLocalCopy(copy: LocalBook, book: Book) {
+  return updateIndex((books) => {
+    const entry = books.find((item) => localProgressKey(item) === localProgressKey(copy) && !item.removed);
+    if (!entry) throw new Error('A cópia local não está na estante.');
+    entry.cloud = { id: book.id, userId: book.user_id, downloaded: entry.cloud?.downloaded };
+  });
+}
+
+export async function removeManagedLocalCopy(copy: LocalBook, book: Book) {
+  const file = await updateIndex((books) => {
+    const entry = books.find((item) => localProgressKey(item) === localProgressKey(copy) && !item.removed);
+    if (!entry) return null;
+    const managed = getLocalFile(entry);
+    entry.cloud = { id: book.id, userId: book.user_id, downloaded: entry.cloud?.downloaded };
+    entry.copyRemoved = true;
+    return managed;
+  });
+  try { if (file?.exists) file.delete(); }
+  catch (error) {
+    await updateIndex((books) => {
+      const entry = books.find((item) => item.uri === file?.uri);
+      if (entry && file?.exists) entry.copyRemoved = false;
+    });
+    throw error;
+  }
 }
 
 export async function changeLocalCover(uri: string) {
@@ -168,6 +224,7 @@ const mimeFormats: Partial<Record<string, LocalBook['format']>> = {
 type Source = {
   file: File; name: string; size?: number; mimeType?: string; lastModified?: number;
   sourceUri?: string; category?: string; folder?: LocalBook['folder'];
+  cloud?: LocalBook['cloud']; title?: string; author?: string;
 };
 type ImportResult = { imported: number; skipped: number; duplicates: number; unavailable: number };
 
@@ -206,11 +263,13 @@ async function importSources(sources: Source[], unavailable = 0): Promise<Import
           }
           if (target.size <= 0 || (source.size && target.size !== source.size)) throw new Error('Cópia incompleta');
           const book: LocalBook = {
-            ...previous, uri: target.uri, name: source.name, format, size: target.size, removed: false,
+            ...previous, uri: target.uri, name: source.name, format, size: target.size, removed: false, copyRemoved: false,
             sourceUri: previous?.sourceUri ?? previous?.uri ?? source.sourceUri,
             mimeType: source.mimeType ?? previous?.mimeType, lastModified: source.lastModified ?? previous?.lastModified,
             category: previous ? localCategory(previous) : source.category,
             folder: (previous && localFolder(previous)) || source.folder,
+            cloud: source.cloud ?? previous?.cloud,
+            title: previous?.title ?? source.title, author: previous?.author ?? source.author,
           };
           if (previous) {
             const oldFile = getLocalFile(previous);
@@ -272,6 +331,19 @@ export async function importLocalFiles() {
     file: new File(asset.uri), name: asset.name, size: asset.size, mimeType: asset.mimeType,
     sourceUri: android ? asset.uri : undefined, category: '', lastModified: asset.lastModified,
   })));
+}
+
+export async function storeOfflineCloudCopy(book: Book, file: File, existing?: LocalBook) {
+  const sourceUri = existing ? existing.sourceUri ?? existing.uri : `librio-cloud:${book.user_id}:${book.id}`;
+  const format = getReadingFormat(book.file_type);
+  if (!format) throw new Error('Formato incompatível com leitura offline.');
+  const saved = await importSources([{
+    file, sourceUri, name: existing?.name ?? `${book.title}.${format}`, size: file.size,
+    cloud: { id: book.id, userId: book.user_id, downloaded: true },
+    author: book.author, category: '',
+  }]);
+  if (saved.unavailable || saved.skipped) throw new Error('A cópia não foi salva. Confira o espaço livre do aparelho.');
+  return (await readRememberedLocalFiles(book.user_id)).find((copy) => copy.sourceUri === sourceUri);
 }
 
 export async function reconnectLocalBook(book: LocalBook) {

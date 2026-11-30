@@ -18,14 +18,11 @@ export async function getCloudStorage() {
   return userStorage(user.id);
 }
 
-export async function getProfile(): Promise<{ profile: Profile; avatarUrl: string | null; storage: StorageInfo; email: string }> {
+export async function getProfile(): Promise<{ profile: Profile; avatarUrl: string | null; email: string }> {
   const client = requireSupabase();
   const { data: { user } } = await client.auth.getUser();
   if (!user) throw new Error('Sua sessão expirou. Entre novamente.');
-  const [profileResult, storage] = await Promise.all([
-    client.from('profiles').select('id,username,avatar_url,created_at').eq('id', user.id).single(),
-    userStorage(user.id),
-  ]);
+  const profileResult = await client.from('profiles').select('id,username,avatar_url,created_at').eq('id', user.id).single();
   if (profileResult.error) throw profileResult.error;
   const avatarPath = profileResult.data.avatar_url;
   let avatarUrl: string | null = avatarPath;
@@ -34,7 +31,7 @@ export async function getProfile(): Promise<{ profile: Profile; avatarUrl: strin
     if (error) throw error;
     avatarUrl = data.signedUrl;
   }
-  return { profile: profileResult.data as Profile, avatarUrl, storage, email: user.email ?? '' };
+  return { profile: profileResult.data as Profile, avatarUrl, email: user.email ?? '' };
 }
 
 export async function saveProfile(username: string, email: string, password: string) {

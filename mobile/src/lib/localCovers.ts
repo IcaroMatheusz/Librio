@@ -1,5 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
-import { getCustomCover, getLocalFile } from './local';
+import { getCustomCover, getLocalFile, getOfflineCover } from './local';
 import { nativeMedia } from './nativeMedia';
 import { extractEpubCover, extractNativeComic, readComicZip } from './reader';
 import type { LocalBook } from './types';
@@ -12,6 +12,8 @@ function cacheFor(book: LocalBook) {
 export function getLocalCover(book: LocalBook) {
   const custom = getCustomCover(book);
   if (custom) return custom;
+  const offline = getOfflineCover(book);
+  if (offline) return offline;
   const folder = cacheFor(book);
   if (!folder.exists) return undefined;
   const cover = folder.list().find((file) => file instanceof File && /^cover\./.test(file.name) && file.size > 0);

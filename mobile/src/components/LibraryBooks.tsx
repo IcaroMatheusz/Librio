@@ -4,6 +4,7 @@ import { Lucide } from '@react-native-vector-icons/lucide';
 import { libraryGradients, libraryInk, LibraryIconButton, LibraryProgress, useLibraryTheme } from '../design/libraryTheme';
 import { wallpapers, wallpaperAssets } from '../config/wallpapers';
 import { nativeMedia } from '../lib/nativeMedia';
+import type { LibraryEntry } from '../lib/libraryEntries';
 
 export function LibraryMasthead({ count, loading, tablet }: { count: number; loading: boolean; tablet: boolean }) {
   const illustration = wallpapers.library === wallpaperAssets.spawnReading;
@@ -36,20 +37,30 @@ function Cover({ uri, title, small = false }: { uri?: string; title: string; sma
   );
 }
 
-type BookArt = { title: string; cover?: string; detail?: string; format: string };
+type BookArt = Pick<LibraryEntry, 'title' | 'cover' | 'detail' | 'format' | 'offline' | 'book'>;
+
+function availability(book: BookArt) {
+  if (book.offline) return { icon: 'circle-check' as const, label: 'Disponível offline' };
+  if (book.book) return { icon: 'cloud' as const, label: 'Requer conexão' };
+  return { icon: 'circle-alert' as const, label: 'Arquivo indisponível' };
+}
 
 export function LibraryBookCard({ book, width, progress, read, edit }: {
   book: BookArt; width: number; progress?: number; read: () => void; edit: () => void;
 }) {
   const { colors } = useLibraryTheme();
+  const status = availability(book);
   return (
     <View style={{ width }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Ler ${book.title}`} accessibilityHint="Mantenha pressionado para editar"
+      <Pressable accessibilityRole="button" accessibilityLabel={`Ler ${book.title}`} accessibilityHint={`${status.label}. Mantenha pressionado para ver opções`}
         onPress={read} onLongPress={() => { nativeMedia?.contextMenuHaptic?.(); edit(); }}
         style={({ pressed }) => [s.thumbnail, { backgroundColor: colors.inset }, pressed && s.pressed]}>
         <Cover uri={book.cover} title={book.title} />
         <View style={[s.format, { backgroundColor: libraryInk.formatBackdrop }]}>
           <Text style={[s.formatText, { color: libraryInk.white }]}>{book.format.toUpperCase()}</Text>
+        </View>
+        <View accessible={false} style={[s.availability, { backgroundColor: libraryInk.formatBackdrop }]}>
+          <Lucide name={status.icon} size={14} color={libraryInk.white} accessible={false} />
         </View>
       </Pressable>
       <View style={s.caption}>
@@ -57,15 +68,15 @@ export function LibraryBookCard({ book, width, progress, read, edit }: {
           <Text numberOfLines={2} style={[s.bookTitle, { color: colors.text }]}>{book.title}</Text>
           {!!book.detail && <Text numberOfLines={1} style={[s.detail, { color: colors.muted }]}>{book.detail}</Text>}
         </Pressable>
-        <LibraryIconButton icon="ellipsis" label={`Editar ${book.title}`} onPress={edit} size={17} />
+        <LibraryIconButton icon="ellipsis" label={`Opções de ${book.title}`} onPress={edit} size={17} />
       </View>
       {!!progress && <LibraryProgress value={progress} label={`Progresso de ${book.title}`} />}
     </View>
   );
 }
 
-export function ReadingCard({ book, percent, local, width, read, dismiss }: {
-  book: BookArt; percent: number; local: boolean; width: number; read: () => void; dismiss: () => void;
+export function ReadingCard({ book, percent, width, read, dismiss }: {
+  book: BookArt; percent: number; width: number; read: () => void; dismiss: () => void;
 }) {
   const { colors, mode } = useLibraryTheme();
   const dark = mode === 'dark';
@@ -75,7 +86,7 @@ export function ReadingCard({ book, percent, local, width, read, dismiss }: {
         onPress={read} style={({ pressed }) => [s.readingAction, pressed && s.pressed]}>
         <View style={[s.readingCover, { backgroundColor: colors.inset }]}><Cover uri={book.cover} title={book.title} small /></View>
         <View style={s.readingInfo}>
-          <Text style={[s.formatLine, { color: colors.secondary }]}>{book.format.toUpperCase()} · {local ? 'No aparelho' : 'Nuvem'}</Text>
+          <Text style={[s.formatLine, { color: colors.secondary }]}>{book.format.toUpperCase()} · {book.offline ? 'Offline' : availability(book).label}</Text>
           <Text numberOfLines={2} style={[s.readingTitle, { color: colors.text }]}>{book.title}</Text>
           <View style={s.readingProgress}>
             <View style={s.readingLine}><LibraryProgress value={percent} label={`Leitura de ${book.title}`} /></View>
@@ -105,6 +116,7 @@ const s = StyleSheet.create({
   coverName: { fontSize: 15, fontWeight: '700', textAlign: 'center' },
   format: { position: 'absolute', left: 7, bottom: 7, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 3 },
   formatText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  availability: { position: 'absolute', right: 7, bottom: 7, padding: 4, borderRadius: 4 },
   caption: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 3 },
   captionText: { flex: 1, paddingTop: 6, paddingBottom: 6, gap: 3 },
   bookTitle: { fontSize: 15, lineHeight: 19, fontWeight: '700', letterSpacing: -0.25 },
