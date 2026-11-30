@@ -6,6 +6,8 @@ import { Platform } from 'react-native';
 import { nativeMedia } from './nativeMedia';
 import { getReadingFormat, type Book, type LocalBook } from './types';
 import { adjacentChapters, compareChapterTitles } from './chapterNavigation';
+import { extractEditorial } from './editorialMetadata';
+import { newLibraryId, workId } from './organization';
 
 const INDEX_KEY = 'librio:local-library:v2';
 const PROGRESS_PREFIX = 'librio:reader-progress:';
@@ -227,11 +229,15 @@ type Source = {
   cloud?: LocalBook['cloud']; title?: string; author?: string;
 };
 type ImportResult = { imported: number; skipped: number; duplicates: number; unavailable: number };
+type ImportProgress = { phase: 'scan' | 'copy'; processed: number; total?: number };
+type ImportOptions = { signal?: AbortSignal; onProgress?: (progress: ImportProgress) => void };
+type BatchResult = ImportResult & { identities?: string[]; cancelled?: boolean };
 
-async function importSources(sources: Source[], unavailable = 0): Promise<ImportResult> {
+async function importSources(sources: Source[], unavailable = 0, inspect = false): Promise<BatchResult> {
   const created: File[] = [];
   const replaced: File[] = [];
-  let result: ImportResult;
+  const identities: string[] = [];
+  let result: BatchResult;
   try {
     result = await updateIndex(async (books) => {
       const destination = libraryFolder();
@@ -247,7 +253,11 @@ async function importSources(sources: Source[], unavailable = 0): Promise<Import
         const existing = key ? books.findIndex((book) => documentKey(book.sourceUri ?? book.uri) === key) : -1;
         const previous = existing >= 0 ? books[existing] : undefined;
         if (previous && getLocalFile(previous) && (!source.size || source.size === previous.size)) {
-          if (previous.removed) { previous.removed = false; imported += 1; }
+          if (previous.removed) {
+            previous.removed = false;
+            identities.push(workId(previous));
+            imported += 1;
+          }
           else duplicates += 1;
           previous.folder ??= source.folder;
           if (!previous.category && source.category) previous.category = source.category;
@@ -271,12 +281,15 @@ async function importSources(sources: Source[], unavailable = 0): Promise<Import
             cloud: source.cloud ?? previous?.cloud,
             title: previous?.title ?? source.title, author: previous?.author ?? source.author,
           };
+          if (!previous && !source.cloud) book.catalogId = newLibraryId();
+          if (inspect && !book.metadata) book.metadata = await extractEditorial(target, format);
           if (previous) {
             const oldFile = getLocalFile(previous);
             if (oldFile) replaced.push(oldFile);
             books[existing] = book;
           } else books.push(book);
           created.push(target);
+          identities.push(workId(book));
           imported += 1;
         } catch {
           unavailable += 1;
@@ -292,10 +305,28 @@ async function importSources(sources: Source[], unavailable = 0): Promise<Import
   for (const file of replaced) {
     try { if (file.exists) file.delete(); } catch { /* The replacement has already been committed. */ }
   }
+  return inspect ? { ...result, identities } : result;
+}
+
+async function importBatches(sources: Source[], unavailable: number, options?: ImportOptions): Promise<BatchResult> {
+  if (!options) return importSources(sources, unavailable);
+  const result = { imported: 0, skipped: 0, duplicates: 0, unavailable, identities: [] as string[], cancelled: false };
+  options.onProgress?.({ phase: 'copy', processed: 0, total: sources.length });
+  for (let index = 0; index < sources.length && !options.signal?.aborted; index += 8) {
+    const batch = sources.slice(index, index + 8);
+    const saved = await importSources(batch, 0, true);
+    result.imported += saved.imported;
+    result.skipped += saved.skipped;
+    result.duplicates += saved.duplicates;
+    result.unavailable += saved.unavailable;
+    result.identities.push(...(saved.identities ?? []));
+    options.onProgress?.({ phase: 'copy', processed: index + batch.length, total: sources.length });
+  }
+  result.cancelled = options.signal?.aborted === true;
   return result;
 }
 
-export async function importLocalFolder() {
+export async function importLocalFolder(options?: ImportOptions) {
   if (Platform.OS !== 'android') return null;
   const selection = await StorageAccessFramework.requestDirectoryPermissionsAsync();
   if (!selection.granted) return null;
@@ -307,6 +338,7 @@ export async function importLocalFolder() {
   const sources: Source[] = [];
   let unavailable = 0;
   for (const directory of directories) {
+    if (options?.signal?.aborted) break;
     if (visited.has(directory.uri)) continue;
     visited.add(directory.uri);
     try {
@@ -319,18 +351,20 @@ export async function importLocalFolder() {
     } catch {
       unavailable += 1;
     }
+    options?.onProgress?.({ phase: 'scan', processed: sources.length });
+    if (options && visited.size % 16 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
   }
-  return importSources(sources, unavailable);
+  return importBatches(sources, unavailable, options);
 }
 
-export async function importLocalFiles() {
+export async function importLocalFiles(options?: ImportOptions) {
   const android = Platform.OS === 'android';
   const selected = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: !android, type: '*/*' });
   if (selected.canceled) return null;
-  return importSources(selected.assets.map((asset) => ({
+  return importBatches(selected.assets.map((asset) => ({
     file: new File(asset.uri), name: asset.name, size: asset.size, mimeType: asset.mimeType,
     sourceUri: android ? asset.uri : undefined, category: '', lastModified: asset.lastModified,
-  })));
+  })), 0, options);
 }
 
 export async function storeOfflineCloudCopy(book: Book, file: File, existing?: LocalBook) {

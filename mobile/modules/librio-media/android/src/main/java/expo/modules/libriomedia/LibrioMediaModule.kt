@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -98,6 +99,9 @@ class LibrioMediaModule : Module() {
       }
     }
 
+    AsyncFunction("readComicMetadata") Coroutine { input: String ->
+      withContext(Dispatchers.IO) { readComicMetadata(privateFile(input)) }
+    }
     AsyncFunction("renderPdfCover") Coroutine { input: String, output: String ->
       withContext(Dispatchers.IO) { renderPdfCover(privateFile(input), privateFile(output)) }
     }
@@ -164,6 +168,41 @@ class LibrioMediaModule : Module() {
       if (cancelled.get()) return emptyList()
       if (pages.isEmpty()) throw IOException("O arquivo não contém imagens compatíveis.")
       return pages
+    } finally {
+      Archive.readFree(archive)
+    }
+  }
+
+  private fun readComicMetadata(input: File): String? {
+    // Solid RAR archives may need to decompress preceding entries to reach the XML.
+    if (input.length() > 128L * 1024 * 1024) return null
+    val limit = 128 * 1024
+    val archive = Archive.readNew()
+    val buffer = ByteBuffer.allocateDirect(16 * 1024)
+    val chunk = ByteArray(buffer.capacity())
+    try {
+      Archive.readSupportFormatRar(archive)
+      Archive.readSupportFormatRar5(archive)
+      Archive.readOpenFileName(archive, input.path.toByteArray(), buffer.capacity().toLong())
+      repeat(4096) {
+        val entry = Archive.readNextHeader(archive)
+        if (entry == 0L) return null
+        if (ArchiveEntry.filetype(entry) != ArchiveEntry.AE_IFREG) return@repeat
+        val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString()
+        if (!"ComicInfo.xml".equals(name?.substringAfterLast('/')?.substringAfterLast('\\'), ignoreCase = true)) return@repeat
+        val xml = ByteArrayOutputStream()
+        while (true) {
+          buffer.clear()
+          Archive.readData(archive, buffer)
+          val count = buffer.position()
+          if (count == 0) return xml.toByteArray().decodeToString()
+          if (xml.size() + count > limit) return null
+          buffer.flip()
+          buffer.get(chunk, 0, count)
+          xml.write(chunk, 0, count)
+        }
+      }
+      return null
     } finally {
       Archive.readFree(archive)
     }

@@ -21,10 +21,10 @@ export class ZipBook {
     this.size = source.size;
   }
 
-  static async open(uri: string) {
+  static async open(uri: string, indexLimit?: number) {
     const archive = new ZipBook(new File(uri));
     try {
-      await archive.readIndex();
+      await archive.readIndex(indexLimit);
       return archive;
     } catch (error) {
       archive.close();
@@ -43,7 +43,7 @@ export class ZipBook {
     return bytes;
   }
 
-  private async readIndex() {
+  private async readIndex(indexLimit?: number) {
     const tailOffset = Math.max(0, this.size - 65_557);
     const end = await this.readAt(tailOffset, this.size - tailOffset);
     const tail = view(end);
@@ -67,6 +67,7 @@ export class ZipBook {
       indexOffset = integer64(zip64, 48);
     }
     if (indexOffset + indexSize > tailOffset + footer || count > Math.floor(indexSize / 46)) throw new Error(invalid);
+    if (indexLimit !== undefined && indexSize > indexLimit) throw new Error(invalid);
     this.indexOffset = indexOffset;
     const index = await this.readAt(indexOffset, indexSize);
     const central = view(index);
