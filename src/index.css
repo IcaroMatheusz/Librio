@@ -18,6 +18,7 @@
   --l-tint: rgb(166 133 255 / 0.14);
   --l-hover: rgb(255 255 255 / 0.06);
   --l-gold: #fee685;
+  --l-mark: #fee685;
   --l-track: rgb(255 255 255 / 0.14);
   --l-danger: #ffa2ae;
   --l-danger-tint: rgb(255 162 174 / 0.12);
@@ -40,6 +41,7 @@
   --l-tint: #ede9fe;
   --l-hover: rgb(41 37 36 / 0.06);
   --l-gold: #7008e7;
+  --l-mark: #302347;
   --l-track: #dcd6cf;
   --l-danger: #a30037;
   --l-danger-tint: rgb(163 0 55 / 0.07);
@@ -62,6 +64,7 @@
   --color-tint: var(--l-tint);
   --color-hover: var(--l-hover);
   --color-gold: var(--l-gold);
+  --color-mark: var(--l-mark);
   --color-track: var(--l-track);
   --color-danger: var(--l-danger);
   --color-danger-tint: var(--l-danger-tint);

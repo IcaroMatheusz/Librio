@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import type { Directory, File } from 'expo-file-system';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useResponsiveLayout } from '../src/components/atoms';
+import { BrandLogo } from '../src/components/BrandLogo';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { LibraryMasthead, LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
 import { LibrarySheets, useLibraryFeedback, type LibrarySheet } from '../src/components/LibrarySheets';
@@ -59,7 +60,7 @@ export default function LibraryRoute() {
 
 function Library() {
 
-  const { colors } = useLibraryTheme();
+  const { colors, mode } = useLibraryTheme();
   const [sheet, setSheet] = useState<LibrarySheet | null>(null);
   const { notify, notice, dismissNotice } = useLibraryFeedback();
   const { offline, settings, manage } = useLocalSearchParams<{ offline?: string; settings?: string; manage?: string }>();
@@ -531,10 +532,7 @@ function Library() {
         ListHeaderComponent={
           <View style={s.header}>
             <View style={s.toolbar}>
-              <View style={s.wordmark} accessible accessibilityLabel="Librio">
-                <Lucide name="book-open" size={22} color={colors.accent} accessible={false} />
-                <Text style={[s.logo, { color: colors.text }]}>Librio<Text style={{ color: colors.accent }}>.</Text></Text>
-              </View>
+              <BrandLogo theme={mode} height={36} />
               <View style={s.tools}>
                 <LibraryIconButton label="Estatísticas de leitura" icon="chart-no-axes-column" onPress={() => router.push({ pathname: '/statistics', params: { offline } })} />
                 <LibraryIconButton icon="settings-2" label="Preferências de leitura" onPress={() => setSheet({ kind: 'preferences' })} />
@@ -707,8 +705,6 @@ const s = StyleSheet.create({
   list: { width: '100%', alignSelf: 'center', paddingTop: 4, paddingBottom: 32 },
   header: { gap: 15, paddingBottom: 14 },
   toolbar: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
-  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  logo: { fontSize: 24, fontWeight: '900', letterSpacing: -1 },
   tools: { flexDirection: 'row', alignItems: 'center' },
   avatarButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 32, height: 32, borderRadius: 16, overflow: 'hidden', borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

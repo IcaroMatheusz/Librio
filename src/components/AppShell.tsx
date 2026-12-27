@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
-import librioIcon from "../assets/librio-icon.png";
 import { useAuth } from "../contexts/useAuth";
 import { getProfile, getProfilePhotoUrl } from "../services/profileService";
 import { isDesktopApp } from "../services/localBooksService";
@@ -28,6 +27,7 @@ import { IconButton, Menu } from "../ui/controls";
 import { type MenuAnchor } from "../ui/styles";
 import { useAppTheme } from "../ui/theme";
 import { errorText, useToast } from "../ui/toastContext";
+import { BrandLogo, BrandSymbol } from "./Brand";
 import { StorageMeter } from "./StorageMeter";
 
 export function AppShell() {
@@ -133,9 +133,9 @@ function Sidebar() {
   return (
     <aside className="flex shrink-0 items-center gap-1 bg-desk px-3 py-2 md:w-[4.5rem] md:flex-col md:items-stretch md:py-4 lg:w-56">
       {!desktop && (
-        <NavLink to="/library" className="mr-2 flex items-center gap-2.5 md:mx-0 md:mb-5 md:justify-center lg:justify-start lg:px-2">
-          <img src={librioIcon} alt="" className="size-8 rounded-lg" />
-          <span className="text-lg font-extrabold tracking-tight max-lg:sr-only">Librio</span>
+        <NavLink to="/library" aria-label="Librio" className="mr-2 flex items-center gap-2.5 md:mx-0 md:mb-5 md:justify-center lg:justify-start lg:px-2">
+          <BrandSymbol className="size-9.5 lg:hidden" />
+          <BrandLogo className="h-10 w-auto max-lg:hidden" />
         </NavLink>
       )}
       <nav aria-label="Principal" className="flex flex-1 gap-1 md:flex-none md:flex-col">

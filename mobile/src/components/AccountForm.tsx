@@ -3,7 +3,8 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View, type ImageSourc
 import { Lucide } from '@react-native-vector-icons/lucide';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { libraryInk, libraryType, useLibraryTheme } from '../design/libraryTheme';
+import { libraryType, useLibraryTheme } from '../design/libraryTheme';
+import { BrandLogo } from './BrandLogo';
 import { WallpaperHero } from './WallpaperHero';
 import { FormScrollView } from './FormScrollView';
 import { useResponsiveLayout } from './atoms';
@@ -15,10 +16,7 @@ export function AccountForm({ artwork, title, focalPoint = 0.5, children }: Prop
   return <SafeAreaView style={[s.flex, { backgroundColor: colors.background }]}>
       <FormScrollView contentContainerStyle={[s.page, isLargeTablet && s.widePage]}>
         <WallpaperHero source={artwork} compact focalPoint={focalPoint} style={isLargeTablet && s.wideHero}>
-          <View accessible accessibilityLabel="Librio" style={s.brand}>
-            <Lucide name="book-open" size={23} color={libraryInk.yellow} accessible={false} />
-            <Text style={s.wordmark}>Librio<Text style={{ color: libraryInk.yellow }}>.</Text></Text>
-          </View>
+          <BrandLogo theme="dark" height={44} />
         </WallpaperHero>
         <Animated.View entering={reduced ? undefined : FadeIn.duration(150)} style={[s.form, isLargeTablet && s.wideForm]}>
           <Text accessibilityRole="header" style={[libraryType.title, { color: colors.text }]}>{title}</Text>
@@ -52,8 +50,6 @@ const s = StyleSheet.create({
   widePage: { maxWidth: 920, flexDirection: 'row', alignItems: 'center', gap: 30, paddingHorizontal: 28 },
   wideHero: { flex: 1, minHeight: 300 },
   wideForm: { flex: 1.15 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  wordmark: { color: libraryInk.white, fontSize: 31, fontWeight: '900', letterSpacing: -1.4 },
   form: { gap: 14 }, field: { gap: 5 },
   input: { minHeight: 46, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 16 },
   password: { paddingEnd: 48 },

@@ -25,8 +25,9 @@
       "package": "com.librio.mobile",
       "icon": "./assets/librio-icon.png",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/librio-icon.png",
-        "backgroundColor": "#190A05"
+        "foregroundImage": "./assets/librio-icon-foreground.png",
+        "monochromeImage": "./assets/librio-icon-monochrome.png",
+        "backgroundColor": "#171A27"
       }
     },
     "ios": {

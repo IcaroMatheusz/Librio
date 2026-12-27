@@ -1,8 +1,8 @@
 import { Download } from "lucide-react";
 import { useLocation } from "react-router-dom";
 
-import librioIcon from "../assets/librio-icon.png";
 import { useDesktopUpdates } from "../contexts/DesktopUpdateContext";
+import { BrandSymbolSmall } from "./Brand";
 
 /** Faixa de arraste da janela. No leitor, a própria barra de leitura faz esse papel. */
 export function DesktopTitleBar() {
@@ -15,7 +15,7 @@ export function DesktopTitleBar() {
       style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
       className="flex h-[38px] items-center gap-2 bg-desk pr-[148px] pl-3.5 text-[13px] font-bold tracking-tight select-none"
     >
-      <img src={librioIcon} alt="" className="size-5 rounded" />
+      <BrandSymbolSmall className="size-5.5" />
       Librio
       {(ready || status.status === "downloading") && (
         <button
