@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 
 const packageInfo = JSON.parse(
@@ -25,5 +26,12 @@ export default defineConfig(({ mode }) => {
       __LIBRIO_VERSION__: JSON.stringify(packageInfo.version),
     },
     plugins: [react(), tailwindcss()],
+    resolve: {
+      alias: {
+        // O acervo e o progresso usam a mesma lógica pura do app mobile.
+        '@shared': fileURLToPath(new URL('./mobile/src/lib', import.meta.url)),
+        '@react-native-async-storage/async-storage': fileURLToPath(new URL('./src/lib/asyncStorage.ts', import.meta.url)),
+      },
+    },
   }
 })

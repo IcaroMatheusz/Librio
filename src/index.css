@@ -1,7 +1,75 @@
 @import "tailwindcss";
-@plugin "daisyui";
+
+/* Paleta do Librio: a mesma do app mobile, com um tom de mesa para a barra lateral. */
+:root,
+[data-librio="dark"] {
+  --l-canvas: #171a27;
+  --l-desk: #151827;
+  --l-surface: #202435;
+  --l-raised: #262b3e;
+  --l-ink: #ffffff;
+  --l-soft: #cad5e2;
+  --l-mute: #90a1b9;
+  --l-line: rgb(255 255 255 / 0.1);
+  --l-control: #62748e;
+  --l-accent: #a685ff;
+  --l-accent-text: #c4b4ff;
+  --l-on-accent: #1d1930;
+  --l-tint: rgb(166 133 255 / 0.14);
+  --l-hover: rgb(255 255 255 / 0.06);
+  --l-gold: #fee685;
+  --l-track: rgb(255 255 255 / 0.14);
+  --l-danger: #ffa2ae;
+  --l-danger-tint: rgb(255 162 174 / 0.12);
+  --l-good: #5ee9b5;
+}
+
+[data-librio="light"] {
+  --l-canvas: #fffaf0;
+  --l-desk: #f2eadc;
+  --l-surface: #ffffff;
+  --l-raised: #ffffff;
+  --l-ink: #292524;
+  --l-soft: #44403b;
+  --l-mute: #57534d;
+  --l-line: #dcd6cf;
+  --l-control: #79716b;
+  --l-accent: #7008e7;
+  --l-accent-text: #6206cb;
+  --l-on-accent: #ffffff;
+  --l-tint: #ede9fe;
+  --l-hover: rgb(41 37 36 / 0.06);
+  --l-gold: #7008e7;
+  --l-track: #dcd6cf;
+  --l-danger: #a30037;
+  --l-danger-tint: rgb(163 0 55 / 0.07);
+  --l-good: #005f46;
+}
+
+@theme inline {
+  --color-canvas: var(--l-canvas);
+  --color-desk: var(--l-desk);
+  --color-surface: var(--l-surface);
+  --color-raised: var(--l-raised);
+  --color-ink: var(--l-ink);
+  --color-soft: var(--l-soft);
+  --color-mute: var(--l-mute);
+  --color-line: var(--l-line);
+  --color-control: var(--l-control);
+  --color-accent: var(--l-accent);
+  --color-accent-text: var(--l-accent-text);
+  --color-on-accent: var(--l-on-accent);
+  --color-tint: var(--l-tint);
+  --color-hover: var(--l-hover);
+  --color-gold: var(--l-gold);
+  --color-track: var(--l-track);
+  --color-danger: var(--l-danger);
+  --color-danger-tint: var(--l-danger-tint);
+  --color-good: var(--l-good);
+}
 
 :root {
+  --titlebar: 0px;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
   font-synthesis: none;
@@ -10,49 +78,94 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+:root[data-desktop] {
+  --titlebar: 38px;
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  background: var(--l-canvas);
+  color: var(--l-ink);
 }
 
-.epub-page-viewport {
+@layer base {
+  * {
+    scrollbar-color: var(--l-control) transparent;
+    scrollbar-width: thin;
+  }
+
+  ::selection {
+    background: var(--l-accent);
+    color: var(--l-on-accent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--l-accent);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  dialog::backdrop {
+    background: rgb(10 12 21 / 0.66);
+  }
+}
+
+.shelf-rail {
   scrollbar-width: none;
 }
 
-.epub-page-viewport::-webkit-scrollbar {
+.shelf-rail::-webkit-scrollbar {
   display: none;
 }
 
-.chapter-menu-enter {
-  animation: chapter-menu-enter 150ms ease-out both;
-}
-
-@keyframes chapter-menu-enter {
+@keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(-0.25rem) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(6px);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chapter-menu-enter {
-    animation: none;
+@keyframes page-fade {
+  from {
+    opacity: 0.35;
   }
+}
+
+@keyframes page-slide {
+  from {
+    opacity: 0.5;
+    transform: translateX(calc(var(--turn, 1) * 36px));
+  }
+}
+
+.enter {
+  animation: rise 180ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+.turn-fade {
+  animation: page-fade 140ms ease-out;
+}
+
+.turn-slide {
+  animation: page-slide 200ms cubic-bezier(0.2, 0.75, 0.25, 1);
 }
 
 @keyframes character-enter {
   from {
     opacity: 0;
     transform: translateY(1rem) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
@@ -61,7 +174,100 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .character-enter {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
   }
+}
+
+/* A barra do leitor arrasta a janela; os controles dentro dela continuam clicáveis. */
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.epub-text {
+  overflow-wrap: break-word;
+  hyphens: auto;
+  color: var(--l-soft);
+}
+
+.epub-text :is(p, ul, ol, blockquote, pre, figure, table, dl) {
+  margin: 0 0 1em;
+}
+
+.epub-text p {
+  text-wrap: pretty;
+}
+
+.epub-text :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.7em;
+  color: var(--l-ink);
+  font-weight: 700;
+  line-height: 1.25;
+  break-after: avoid;
+}
+
+.epub-text h1 {
+  font-size: 1.75em;
+}
+
+.epub-text h2 {
+  font-size: 1.45em;
+}
+
+.epub-text h3 {
+  font-size: 1.2em;
+}
+
+.epub-text ul {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+
+.epub-text ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+
+.epub-text blockquote {
+  padding-left: 1.5em;
+  font-style: italic;
+}
+
+.epub-text :is(strong, b) {
+  color: var(--l-ink);
+}
+
+.epub-text a {
+  color: var(--l-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.epub-text hr {
+  width: 30%;
+  margin: 2em auto;
+  border-color: var(--l-line);
+}
+
+.epub-text pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.epub-text :is(td, th) {
+  border: 1px solid var(--l-line);
+  padding: 0.4em 0.7em;
+}
+
+.epub-text img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 9rem);
+  margin: 0 auto;
+  object-fit: contain;
+  break-inside: avoid;
 }

@@ -32,3 +32,8 @@ export type LocalBook = {
 export function getReadingFormat(value: string | undefined) {
   return supportedFormats.find((format) => format === value?.toLowerCase());
 }
+
+export type ShelfVolume = {
+  id: string; title: string; author: string; created_at?: string;
+  chapters: { book_id: string; chapter_number: number; title: string }[];
+};

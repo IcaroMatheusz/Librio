@@ -12,9 +12,13 @@ export function bookFileCacheKey(
   userId: string,
   filePath: string,
   expectedBytes: number,
-  cacheVersion = "",
 ): string {
-  return `${userId}:${filePath}:${expectedBytes}:${cacheVersion}`;
+  return `${userId}:${filePath}:${expectedBytes}:`;
+}
+
+/** Versões antigas acrescentavam a data de edição da obra ao fim da chave. */
+function everyVersion(key: string): IDBKeyRange {
+  return IDBKeyRange.bound(key, `${key}\uffff`);
 }
 
 function openCacheDatabase(): Promise<IDBDatabase> {
@@ -45,7 +49,7 @@ export async function readCachedBookFile(key: string): Promise<Blob | null> {
   const database = await openCacheDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).get(key);
+    const request = transaction.objectStore(STORE_NAME).get(everyVersion(key));
     request.onsuccess = () => {
       const cached = request.result as CachedBookFile | undefined;
       resolve(cached?.blob ?? null);
@@ -107,7 +111,7 @@ export async function deleteCachedBookFile(key: string): Promise<void> {
   const database = await openCacheDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).delete(key);
+    transaction.objectStore(STORE_NAME).delete(everyVersion(key));
     transaction.oncomplete = () => {
       database.close();
       resolve();
@@ -127,6 +131,24 @@ export async function deleteCachedBookFile(key: string): Promise<void> {
           `A remoção do cache local falhou: ${transaction.error?.message ?? "erro desconhecido"}`,
         ),
       );
+    };
+  });
+}
+
+export async function listCachedBookKeys(): Promise<Set<string>> {
+  const database = await openCacheDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database
+      .transaction(STORE_NAME, "readonly")
+      .objectStore(STORE_NAME)
+      .getAllKeys();
+    request.onsuccess = () => {
+      database.close();
+      resolve(new Set(request.result.map(String)));
+    };
+    request.onerror = () => {
+      database.close();
+      reject(new Error("Não foi possível consultar as cópias offline."));
     };
   });
 }

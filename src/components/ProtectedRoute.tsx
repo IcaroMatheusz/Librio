@@ -1,44 +1,50 @@
-import { Link, Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet } from "react-router-dom";
 
-import { Loading } from "./Loading";
 import { useAuth } from "../contexts/useAuth";
+import { Button, EmptyState } from "../ui/controls";
+import { errorText, useToast } from "../ui/toastContext";
+import { Loading } from "./Loading";
 
 export function ProtectedRoute() {
-  const { isAuthenticated, isLoading, initializationError } = useAuth();
+  const { accountId, isGuest, isLoading, isRecovering, initializationError, signOut } = useAuth();
+  const notify = useToast();
 
   if (isLoading) return <Loading />;
-
-  if (initializationError) {
+  if (isRecovering) return <Navigate to="/reset-password" replace />;
+  if (!accountId && !isGuest) return <Navigate to="/" replace />;
+  if (initializationError && !isGuest) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#171A27] px-4 py-12 text-white">
-        <section className="max-w-lg rounded-3xl border border-white/10 bg-white/[0.04] p-8 text-center">
-          <h1 className="text-2xl font-bold">Não foi possível validar sua sessão</h1>
-          <p role="alert" className="mt-3 text-sm leading-6 text-slate-300">
-            {initializationError}
-          </p>
-          <Link
-            to="/"
-            className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-violet-500 px-5 py-3 font-semibold text-white transition hover:bg-violet-400 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-200"
-          >
-            Voltar ao login
-          </Link>
-        </section>
+      <main className="flex h-[calc(100dvh-var(--titlebar))] items-center justify-center">
+        <EmptyState
+          title="Não foi possível preparar sua conta"
+          actions={
+            <>
+              <Button variant="primary" onClick={() => window.location.reload()}>
+                Tentar novamente
+              </Button>
+              <Button onClick={() => void signOut().catch((error: unknown) => notify({ text: errorText(error), tone: "error" }))}>
+                Sair da conta
+              </Button>
+            </>
+          }
+        >
+          {initializationError}
+        </EmptyState>
       </main>
     );
   }
-
-  if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
-  }
-
   return <Outlet />;
 }
 
+export function AccountRoute() {
+  const { user } = useAuth();
+  return user ? <Outlet /> : <Navigate to="/library" replace />;
+}
+
 export function PublicOnlyRoute() {
-  const { isAuthenticated, isLoading } = useAuth();
-
+  const { accountId, isGuest, isLoading, isRecovering } = useAuth();
   if (isLoading) return <Loading />;
-  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
-
+  if (isRecovering) return <Navigate to="/reset-password" replace />;
+  if (accountId || isGuest) return <Navigate to="/library" replace />;
   return <Outlet />;
 }

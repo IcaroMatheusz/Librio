@@ -1,68 +1,102 @@
-import { lazy, Suspense } from "react";
-import { BrowserRouter, HashRouter, Routes, Route } from "react-router-dom";
+import { lazy, Suspense, useEffect } from "react";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 
-import { Loading } from "./components/Loading";
+import { AppShell } from "./components/AppShell";
 import { DesktopTitleBar } from "./components/DesktopTitleBar";
+import { Loading } from "./components/Loading";
+import { AccountRoute, ProtectedRoute, PublicOnlyRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./contexts/AuthContext";
 import { DesktopUpdateProvider } from "./contexts/DesktopUpdateContext";
-import { ProtectedRoute, PublicOnlyRoute } from "./components/ProtectedRoute";
-
+import { useAuth } from "./contexts/useAuth";
 import Login from "./pages/auth/LoginPage";
 import Register from "./pages/auth/RegisterPage";
-import Dashboard from "./pages/home/DashboardPage";
-import Profile from "./pages/profile/ProfilePage";
+import ResetPassword from "./pages/auth/ResetPasswordPage";
 import ErrorScreen from "./pages/error/ErrorScreen";
+import Details from "./pages/library/DetailsPage";
 import Library from "./pages/library/LibraryPage";
-import Upload from "./pages/library/UploadPage";
-import CreateVolume from "./pages/library/CreateVolumePage";
-import Reader from "./pages/reader/ReaderPage";
-import VolumeReader from "./pages/reader/VolumeReaderPage";
-import LocalReader from "./pages/reader/LocalReaderPage";
+import Volumes from "./pages/library/VolumesPage";
+import { ShelfProvider } from "./shelf/ShelfProvider";
+import { useShelf } from "./shelf/shelfContext";
+import { ToastProvider } from "./ui/Toasts";
 
+const Read = lazy(() => import("./pages/reader/ReadPage"));
+const Statistics = lazy(() => import("./pages/stats/StatisticsPage"));
+const Profile = lazy(() => import("./pages/profile/ProfilePage"));
+const Upload = lazy(() => import("./pages/library/UploadPage"));
 const Download = lazy(() => import("./pages/download/DownloadPage"));
+
+function LegacyReader({ prefix }: { prefix: "cloud" | "device" }) {
+  const { bookId = "" } = useParams();
+  return <Navigate to={`/read/${encodeURIComponent(`${prefix}:${bookId}`)}`} replace />;
+}
+
+/** Arquivo aberto pelo Explorador do Windows ("Abrir com Librio"). */
+function OpenRequests() {
+  const navigate = useNavigate();
+  const { reload } = useShelf();
+  const { accountId, isGuest, isLoading, enterAsGuest } = useAuth();
+  const waiting = isLoading;
+  const signedOut = !accountId && !isGuest;
+
+  useEffect(() => {
+    const desktop = window.librioDesktop;
+    if (!desktop || waiting) return;
+    const open = (id: string) => {
+      if (signedOut) enterAsGuest();
+      const replace = window.location.hash.startsWith("#/read/");
+      void reload().then(() => navigate(`/read/${encodeURIComponent(`device:${id}`)}`, { replace }));
+    };
+    void desktop.takeOpenRequest().then((id) => id && open(id));
+    return desktop.onOpenBook(open);
+  }, [enterAsGuest, navigate, reload, signedOut, waiting]);
+  return null;
+}
 
 export default function App() {
   const Router = window.librioDesktop ? HashRouter : BrowserRouter;
-
   return (
-    <>
-      <DesktopUpdateProvider>
-        <AuthProvider>
-          <Router>
-            <DesktopTitleBar />
-            <Routes>
-            {/* Rotas públicas */}
-            <Route element={<PublicOnlyRoute />}>
-              <Route path="/" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-            </Route>
-            {/* Rotas protegidas */}
-            <Route element={<ProtectedRoute />}>
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/profile" element={<Profile />} />
-              <Route path="/library" element={<Library />} />
-              <Route path="/upload" element={<Upload />} />
-              <Route path="/volumes/new" element={<CreateVolume />} />
-              <Route
-                path="/download"
-                element={
-                  <Suspense fallback={<Loading />}>
-                    <Download />
-                  </Suspense>
-                }
-              />
-              <Route path="/reader/:bookId" element={<Reader />} />
-              <Route
-                path="/local-reader/:bookId"
-                element={<LocalReader />}
-              />
-              <Route path="/volume/:volumeId" element={<VolumeReader />} />
-            </Route>
-            <Route path="*" element={<ErrorScreen />} />
-            </Routes>
-          </Router>
-        </AuthProvider>
-      </DesktopUpdateProvider>
-    </>
+    <DesktopUpdateProvider>
+      <AuthProvider>
+        <ToastProvider>
+          <ShelfProvider>
+            <Router>
+              <DesktopTitleBar />
+              <OpenRequests />
+              <Suspense fallback={<Loading />}>
+                <Routes>
+                  <Route element={<PublicOnlyRoute />}>
+                    <Route path="/" element={<Login />} />
+                    <Route path="/register" element={<Register />} />
+                  </Route>
+                  <Route path="/reset-password" element={<ResetPassword />} />
+                  <Route element={<ProtectedRoute />}>
+                    <Route element={<AppShell />}>
+                      <Route path="/library" element={<Library />} />
+                      <Route path="/volumes" element={<Volumes />} />
+                      <Route path="/series/:id" element={<Details kind="series" />} />
+                      <Route path="/volume/:id" element={<Details kind="volume" />} />
+                      <Route path="/work/:id" element={<Details kind="work" />} />
+                      <Route path="/statistics" element={<Statistics />} />
+                      <Route path="/download" element={<Download />} />
+                      <Route element={<AccountRoute />}>
+                        <Route path="/profile" element={<Profile />} />
+                        <Route path="/upload" element={<Upload />} />
+                      </Route>
+                    </Route>
+                    <Route path="/read/:key" element={<Read />} />
+                    {/* Endereços de versões anteriores */}
+                    <Route path="/dashboard" element={<Navigate to="/library" replace />} />
+                    <Route path="/volumes/new" element={<Navigate to="/volumes" replace />} />
+                    <Route path="/reader/:bookId" element={<LegacyReader prefix="cloud" />} />
+                    <Route path="/local-reader/:bookId" element={<LegacyReader prefix="device" />} />
+                  </Route>
+                  <Route path="*" element={<ErrorScreen />} />
+                </Routes>
+              </Suspense>
+            </Router>
+          </ShelfProvider>
+        </ToastProvider>
+      </AuthProvider>
+    </DesktopUpdateProvider>
   );
 }

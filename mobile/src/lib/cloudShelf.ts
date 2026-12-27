@@ -3,13 +3,10 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { getBookUrl, getBooks, saveBookProgress } from './library';
 import { acknowledgeCloudProgress, boundPercent, cloudProgressKey, readCheckpoint, readCheckpoints, type Checkpoint } from './readingHistory';
 import { requireSupabase } from './supabase';
-import { getReadingFormat, type Book } from './types';
+import { getReadingFormat, type Book, type ShelfVolume } from './types';
 
 type Catalog = { books: Book[]; progress: Record<string, Checkpoint> };
-export type ShelfVolume = {
-  id: string; title: string; author: string; created_at?: string;
-  chapters: { book_id: string; chapter_number: number; title: string }[];
-};
+export type { ShelfVolume } from './types';
 const emptyCatalog: Catalog = { books: [], progress: {} };
 const catalogKey = (userId: string) => `librio:cloud-catalog:v1:${userId}`;
 const syncKey = (userId: string) => `librio:sync-progress:v1:${userId}`;

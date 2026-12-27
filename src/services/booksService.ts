@@ -146,13 +146,9 @@ export async function signBookCovers(books: Book[]): Promise<Book[]> {
     }
   }
 
-  const unresolvedPath = uniquePaths.find((path) => !urlsByPath.has(path));
-  if (unresolvedPath) {
-    throw new Error(
-      `Não foi possível carregar uma capa: ${
-        errorsByPath.get(unresolvedPath) ?? "link assinado não retornado pelo Storage."
-      }`,
-    );
+  // Uma capa indisponível não impede a abertura do restante do acervo.
+  for (const [path, message] of errorsByPath) {
+    if (!urlsByPath.has(path)) console.warn(`Capa indisponível (${message}).`);
   }
 
   return books.map((book) => {
@@ -188,13 +184,19 @@ export async function getBookCount(): Promise<number> {
 
 export async function getBooks(): Promise<Book[]> {
   const client = await getSupabaseClient();
-  const { data, error } = await client
-    .from("books")
-    .select(BOOK_FIELDS)
-    .order("created_at", { ascending: false });
-
-  if (error) throw new Error(`Não foi possível carregar a biblioteca: ${error.message}`);
-  return signBookCovers(data);
+  const pageSize = 250;
+  const books: Book[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await client
+      .from("books")
+      .select(BOOK_FIELDS)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`Não foi possível carregar a biblioteca: ${error.message}`);
+    books.push(...data);
+    if (data.length < pageSize) return signBookCovers(books);
+  }
 }
 
 export async function getBookById(bookId: string): Promise<Book> {
@@ -316,7 +318,7 @@ export async function deleteBook(book: Book): Promise<string | null> {
       deleteError.message.includes("volume_chapters")
     ) {
       throw new Error(
-        "Este PDF faz parte de um volume. Exclua o volume antes de remover o arquivo da biblioteca.",
+        "Esta obra faz parte de um volume da nuvem. Exclua o volume (as obras são preservadas) antes de remover o arquivo.",
       );
     }
     throw new Error(`Não foi possível excluir a obra: ${deleteError.message}`);
@@ -347,7 +349,6 @@ export async function deleteBook(book: Book): Promise<string | null> {
         book.user_id,
         book.file_path,
         book.file_size,
-        book.updated_at,
       ),
     );
   } catch (caughtError) {
@@ -386,7 +387,6 @@ export type BookFileCacheStatus =
   | { type: "warning"; message: string };
 
 export interface BookFileOptions {
-  cacheVersion?: string;
   onCacheStatus?: (status: BookFileCacheStatus) => void;
 }
 
@@ -400,20 +400,11 @@ export async function getBookFile(
   onProgress: DownloadProgressCallback,
   options: BookFileOptions = {},
 ): Promise<Blob> {
-  const client = await getSupabaseClient();
-  const { data: userData, error: userError } = await client.auth.getUser();
-  if (userError) {
-    throw new Error(`Não foi possível verificar sua sessão para abrir a obra: ${userError.message}`);
-  }
-  if (!userData.user) {
-    throw new Error("Sua sessão expirou. Entre novamente para abrir esta obra.");
-  }
-
+  // O caminho começa pelo dono do arquivo: a cópia salva abre sem rede.
   const cacheKey = bookFileCacheKey(
-    userData.user.id,
+    filePath.split("/")[0],
     filePath,
     expectedBytes,
-    options.cacheVersion,
   );
   try {
     const cachedFile = await readCachedBookFile(cacheKey);
@@ -443,6 +434,7 @@ export async function getBookFile(
   }
 
   options.onCacheStatus?.({ type: "download" });
+  const client = await getSupabaseClient();
   const { data, error } = await client.storage
     .from(BOOKS_BUCKET)
     .createSignedUrl(filePath, 60);
@@ -847,4 +839,17 @@ export async function uploadBook(
 
   onStage?.("complete", "Arquivo, registro e espaço de armazenamento confirmados.");
   return book;
+}
+
+export function cacheKeyForBook(book: Pick<Book, "file_path" | "file_size">): string {
+  return bookFileCacheKey(
+    book.file_path.split("/")[0],
+    book.file_path,
+    book.file_size,
+  );
+}
+
+/** Remove só a cópia deste computador; o arquivo da nuvem é preservado. */
+export function removeOfflineCopy(book: Book): Promise<void> {
+  return deleteCachedBookFile(cacheKeyForBook(book));
 }

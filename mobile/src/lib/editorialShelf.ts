@@ -1,24 +1,14 @@
 import { readCloudCatalog, readSyncPreference } from './cloudShelf';
+import { makeEditorialEntry } from './editorialEntry';
 import { hasCloudLink, latestCheckpoint, libraryCopies, type LibraryEntry } from './libraryEntries';
 import { getLocalFile, localCategory, localProgressKey, localTitle, readRememberedLocalFiles } from './local';
 import { getLocalCover } from './localCovers';
-import { readOrganization, workId, type Editorial, type Organization, type ReadingContext } from './organization';
+import { readOrganization, workId, type ReadingContext } from './organization';
 import { cloudProgressKey, readCheckpoints, type Checkpoint } from './readingHistory';
 import type { Book, LocalBook } from './types';
 import type { ReaderTarget } from './libraryAccess';
 
-export type EditorialEntry = LibraryEntry & { editorial: Editorial };
-
-export function makeEditorialEntry(entry: LibraryEntry, organization: Organization): EditorialEntry {
-  const inherited = entry.local?.metadata;
-  const fields = organization.edits[entry.key];
-  const editorial = { ...inherited, ...fields };
-  const title = fields?.title || entry.local?.title || inherited?.title || entry.title;
-  const author = fields?.author ?? (entry.local?.author || inherited?.author || entry.detail);
-  const category = fields?.category ?? entry.category;
-  return { ...entry, title, detail: author, category, cover: editorial.cover || entry.cover,
-    editorial: { ...editorial, title, author, category, description: editorial.description || entry.book?.description || undefined } };
-}
+export { editionLookup, makeEditorialEntry, type EditorialEntry } from './editorialEntry';
 
 export function entryIdentity(local?: LocalBook, book?: Book) {
   return workId(local, book);
@@ -28,15 +18,6 @@ export function readingTarget(entry: Pick<LibraryEntry, 'book' | 'local'>, guest
   return { id: entry.book?.id ?? 'local', localKey: !entry.book && entry.local && !remote ? workId(entry.local) : undefined,
     offline: guest ? '1' : undefined, remote: remote ? '1' : undefined,
     volume, context: context?.kind ?? 'independent', contextId: context?.id };
-}
-
-export function editionLookup<T extends LibraryEntry>(entries: T[]) {
-  const byId = new Map<string, T>();
-  for (const entry of entries) {
-    byId.set(entry.key, entry);
-    if (entry.book && entry.linked) byId.set('cloud:' + entry.book.id, entry);
-  }
-  return byId;
 }
 
 export function exactCopies(local: LocalBook[], cloud: Book[], userId?: string) {

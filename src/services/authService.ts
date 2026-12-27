@@ -189,3 +189,21 @@ export async function ensureAccountRecords(user: User): Promise<void> {
     throw getPortugueseAuthError(error);
   }
 }
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.resetPasswordForEmail(email, {
+    // No app instalado, o Supabase usa o endereço do site configurado no projeto.
+    redirectTo: window.librioDesktop
+      ? undefined
+      : `${window.location.origin}/reset-password`,
+  });
+  if (error) throw error;
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.updateUser({ password });
+  if (error) throw error;
+  await client.auth.signOut({ scope: "local" });
+}

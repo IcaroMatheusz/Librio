@@ -47,6 +47,18 @@ test('detecta edições por nome, integra uma edição remota e mantém obras in
   }
 });
 
+test('reconhece edições numeradas só no fim do nome, com notas de digitalização', () => {
+  const { suggestSeries, seriesEvidence } = load('seriesSuggestions.ts');
+  const files = ['Guerra Secreta 001 (2004) (Digital).cbz', 'Guerra Secreta 002 [scan].cbz', 'Guerra_Secreta_03 de 05.cbr'];
+  const [series] = suggestSeries(files.map((filename, index) => ({
+    id: String(index), title: filename, filename, format: 'cbz',
+  })), []);
+  assert.equal(series.title, 'Guerra Secreta');
+  assert.deepEqual(series.members.map(({ issue }) => issue), ['001', '002', '03']);
+  assert.equal(seriesEvidence({ id: 'ano', title: 'Blade Runner 2049', format: 'pdf' }), undefined);
+  assert.deepEqual(suggestSeries([{ id: 'livro', title: 'Fahrenheit 451', format: 'epub' }], []), []);
+});
+
 test('recusa colisões e diferencia reboots, editoras e traduções', () => {
   const { suggestSeries } = load('seriesSuggestions.ts');
   const issue = (id, number, metadata = {}) => ({

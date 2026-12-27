@@ -16,6 +16,12 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
+    /* Lógica de acervo e leitura compartilhada com o app mobile */
+    "paths": {
+      "@shared/*": ["./mobile/src/lib/*"],
+      "@react-native-async-storage/async-storage": ["./src/lib/asyncStorage.ts"]
+    },
+
     /* Linting */
     "noUnusedLocals": true,
     "noUnusedParameters": true,

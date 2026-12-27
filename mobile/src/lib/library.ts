@@ -89,8 +89,8 @@ export async function removeBook(book: Book) {
 
 export async function updateBook(bookId: string, title: string, author: string) {
   const cleanTitle = title.trim();
-  if (!cleanTitle || cleanTitle.length > 200) throw new Error('Informe um tÃ­tulo com atÃ© 200 caracteres.');
-  if (author.trim().length > 160) throw new Error('O autor deve ter atÃ© 160 caracteres.');
+  if (!cleanTitle || cleanTitle.length > 200) throw new Error('Informe um título com até 200 caracteres.');
+  if (author.trim().length > 160) throw new Error('O autor deve ter até 160 caracteres.');
   const { error } = await requireSupabase().from('books').update({ title: cleanTitle, author: author.trim() }).eq('id', bookId);
   if (error) throw error;
 }
@@ -102,10 +102,10 @@ export async function updateBookCover(book: Book) {
   const extension = asset.name.split('.').pop()?.toLowerCase() ?? 'jpg';
   if (!['jpg', 'jpeg', 'png', 'webp'].includes(extension)) throw new Error('Escolha uma capa JPG, PNG ou WEBP.');
   const size = asset.size ?? new File(asset.uri).size;
-  if (size > 5 * 1024 * 1024) throw new Error('A capa deve ter no mÃ¡ximo 5 MB.');
+  if (size > 5 * 1024 * 1024) throw new Error('A capa deve ter no máximo 5 MB.');
   const client = requireSupabase();
   const { data: { user } } = await client.auth.getUser();
-  if (!user) throw new Error('Sua sessÃ£o expirou.');
+  if (!user) throw new Error('Sua sessão expirou.');
   const { data: quota, error: quotaReadError } = await client.from('user_storage').select('used_bytes,max_bytes').eq('user_id', user.id).maybeSingle();
   if (quotaReadError) throw quotaReadError;
   const oldPath = book.cover_url && !book.cover_url.startsWith('http') ? book.cover_url : null;
@@ -121,7 +121,7 @@ export async function updateBookCover(book: Book) {
   }
   const usedBytes = quota?.used_bytes ?? 0;
   const maxBytes = quota?.max_bytes ?? 104857600;
-  if (usedBytes - oldSize + size > maxBytes) throw new Error('NÃ£o hÃ¡ espaÃ§o suficiente para esta capa.');
+  if (usedBytes - oldSize + size > maxBytes) throw new Error('Não há espaço suficiente para esta capa.');
   const path = `${user.id}/${book.id}-${Date.now()}.${extension}`;
   const { error: uploadError } = await client.storage.from('coverarts').upload(path, await new File(asset.uri).arrayBuffer(), { contentType: asset.mimeType ?? 'image/jpeg', upsert: false });
   if (uploadError) throw uploadError;

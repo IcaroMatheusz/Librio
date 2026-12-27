@@ -1,100 +1,122 @@
 import { useState, type FormEvent } from "react";
+import { BookOpen } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { authFeedback, invalidEmail, validEmail, type AuthFeedback } from "@shared/authFeedback";
 
-import { AuthCard } from "../../components/AuthCard";
-import { AuthInput } from "../../components/auth/AuthInput";
-import { AuthPageLayout } from "../../components/auth/AuthPageLayout";
-import { AuthPasswordField } from "../../components/auth/AuthPasswordField";
+import art from "../../../mobile/assets/login-novo.webp";
+import { AuthLayout } from "../../components/auth/AuthLayout";
+import { PasswordField } from "../../components/auth/PasswordField";
 import { useAuth } from "../../contexts/useAuth";
+import { requestPasswordReset } from "../../services/authService";
+import { Button, Dialog, Field, Notice } from "../../ui/controls";
+import { errorText } from "../../ui/toastContext";
 
 export default function LoginPage() {
-  const { signIn, initializationError } = useAuth();
+  const { signIn, enterAsGuest, initializationError } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setLoading(true);
-
     try {
       await signIn(email.trim().toLowerCase(), password);
-      navigate("/dashboard", { replace: true });
-    } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Não foi possível entrar. Tente novamente.",
-      );
+      navigate("/library", { replace: true });
+    } catch (failure) {
+      setError(errorText(failure, "Não foi possível entrar. Tente novamente."));
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <AuthPageLayout
-      backgroundImage="https://wallpapers.com/images/featured/bakuman-b3xo0h0nws14tkcn.jpg"
-      mobileBackgroundImage="https://i.pinimg.com/736x/06/d7/90/06d7904af054d44d74624cf2dcfd89cc.jpg"
-    >
-      <AuthCard
-        title="Bem-vindo!"
-        footer={
-          <p className="text-sm text-neutral-600">
-            Ainda não tem uma conta?{" "}
-            <Link
-              to="/register"
-              className="font-bold text-[#2F3447] underline underline-offset-4 transition hover:text-[#59617F]"
-            >
-              Cadastre-se
-            </Link>
-          </p>
-        }
-      >
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 md:gap-5">
-          <AuthInput
-            id="email"
-            label="E-mail"
-            type="email"
-            placeholder="seuemail@exemplo.com"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-
-          <AuthPasswordField
-            value={password}
-            onChange={setPassword}
-            autoComplete="current-password"
-          />
-
-          <Link
-            to="/forgot-password"
-            className="w-fit text-sm font-semibold text-[#41475F] transition hover:text-[#222638] hover:underline"
-          >
-            Esqueceu sua senha?
+    <AuthLayout
+      art={art}
+      title="Bem-vindo de volta"
+      footer={
+        <>
+          Ainda não tem uma conta?{" "}
+          <Link to="/register" className="rounded font-semibold text-accent-text hover:underline">
+            Cadastre-se
           </Link>
-
-          {(error || initializationError) && (
-            <p
-              role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Field label="E-mail" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+        <PasswordField label="Senha" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+        <button type="button" onClick={() => setRecovering(true)} className="rounded text-sm font-semibold text-accent-text hover:underline">
+          Esqueci minha senha
+        </button>
+        {(error || initializationError) && <Notice tone="error">{error || initializationError}</Notice>}
+        <Button type="submit" variant="primary" busy={loading} className="min-h-11! w-full">
+          Entrar
+        </Button>
+        {window.librioDesktop && (
+          <div className="pt-1">
+            <Button
+              icon={BookOpen}
+              className="min-h-11! w-full"
+              onClick={() => {
+                enterAsGuest();
+                navigate("/library", { replace: true });
+              }}
             >
-              {error || initializationError}
-            </p>
-          )}
+              Ler sem conta
+            </Button>
+            <p className="mt-2 text-xs leading-relaxed text-mute">Você lê os arquivos deste computador. Nada vai para a nuvem.</p>
+          </div>
+        )}
+      </form>
+      {recovering && <Recovery initial={email} onClose={() => setRecovering(false)} />}
+    </AuthLayout>
+  );
+}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="mt-1 flex min-h-12 w-full items-center justify-center rounded-xl bg-[#2F3447] px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-[#2F3447]/15 transition hover:-translate-y-0.5 hover:bg-[#414963] hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2F3447] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading ? "Entrando..." : "Entrar na minha conta"}
-          </button>
-        </form>
-      </AuthCard>
-    </AuthPageLayout>
+function Recovery({ initial, onClose }: { initial: string; onClose: () => void }) {
+  const [email, setEmail] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<AuthFeedback>();
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!validEmail(email)) return setFeedback(invalidEmail);
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      await requestPasswordReset(email.trim().toLowerCase());
+      setFeedback({
+        title: "Confira seu e-mail",
+        detail: "Se houver uma conta com esse endereço, o link para criar outra senha chega em alguns minutos. Veja também o spam.",
+        tone: "success",
+      });
+    } catch (failure) {
+      setFeedback(authFeedback("recover", failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title="Recuperar o acesso" onClose={onClose}>
+      <form noValidate onSubmit={send} className="space-y-4">
+        <p className="text-sm leading-relaxed text-soft">Enviamos um link para você criar outra senha.</p>
+        <Field label="E-mail da conta" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        {feedback && (
+          <Notice tone={feedback.tone ?? "error"}>
+            <strong className="block">{feedback.title}</strong>
+            {feedback.detail}
+          </Notice>
+        )}
+        <Button type="submit" variant="primary" busy={busy} className="w-full">
+          Enviar link
+        </Button>
+      </form>
+    </Dialog>
   );
 }

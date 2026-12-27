@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -18,11 +18,15 @@ import type {
 
 import {
   addLocalBooks,
+  addLocalBookPaths,
   addLocalBooksFromDirectory,
+  findLocalBookByPath,
   getLocalBookCoverPathForBook,
   getLocalBookPath,
   listLocalBooks,
+  relocateLocalBook,
   removeLocalBook,
+  removeLocalBookCover,
   saveLocalBookCover,
 } from "./localLibraryStore.cjs";
 
@@ -46,7 +50,11 @@ const FILE_MIME_TYPES: Record<LocalBookFileType, string> = {
   cbz: "application/vnd.comicbook+zip",
 };
 
+const BOOK_ID = /^[0-9a-f-]{36}$/i;
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
 let mainWindow: BrowserWindow | null = null;
+let pendingOpenRequest: string | null = null;
 let currentUpdateStatus: DesktopUpdateStatus = {
   status: "idle",
   currentVersion: app.getVersion(),
@@ -80,6 +88,55 @@ function openExternalUrl(rawUrl: string): void {
   });
 }
 
+function requireBookId(value: unknown): string {
+  if (typeof value !== "string" || !BOOK_ID.test(value)) {
+    throw new Error("O identificador da obra local é inválido.");
+  }
+  return value;
+}
+
+function bookPathsFromArguments(args: string[]): string[] {
+  return args.filter((arg) => /\.(pdf|epub|cbr|cbz)$/i.test(arg) && isAbsolute(arg));
+}
+
+/** "Abrir com o Librio": cataloga o arquivo e leva o leitor direto para ele. */
+async function openBookFromSystem(filePath: string): Promise<void> {
+  try {
+    const userData = app.getPath("userData");
+    await addLocalBookPaths(userData, [filePath]);
+    const bookId = await findLocalBookByPath(userData, filePath);
+    if (!bookId) return;
+    pendingOpenRequest = bookId;
+    mainWindow?.webContents.send("window:open-book", bookId);
+  } catch (error) {
+    console.error("Não foi possível abrir o arquivo recebido:", error);
+  }
+}
+
+function registerWindowHandlers(): void {
+  ipcMain.handle("window:set-colors", (_event, colors: unknown) => {
+    const { color, symbolColor } = (colors ?? {}) as Record<string, unknown>;
+    if (
+      typeof color !== "string" ||
+      typeof symbolColor !== "string" ||
+      !HEX_COLOR.test(color) ||
+      !HEX_COLOR.test(symbolColor)
+    ) {
+      throw new Error("Cores de janela inválidas.");
+    }
+    mainWindow?.setBackgroundColor(color);
+    // Somente Windows e Linux desenham os controles sobre a página.
+    if (process.platform !== "darwin") {
+      mainWindow?.setTitleBarOverlay({ color, symbolColor, height: 38 });
+    }
+  });
+  ipcMain.handle("window:take-open-request", () => {
+    const request = pendingOpenRequest;
+    pendingOpenRequest = null;
+    return request;
+  });
+}
+
 function registerLocalBookHandlers(): void {
   ipcMain.handle("local-books:list", () =>
     listLocalBooks(app.getPath("userData")),
@@ -103,7 +160,7 @@ function registerLocalBookHandlers(): void {
   });
 
   ipcMain.handle("local-books:add-directory", async () => {
-    if (!mainWindow) throw new Error("A janela do Librio nao esta disponivel.");
+    if (!mainWindow) throw new Error("A janela do Librio não está disponível.");
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "Selecionar pasta com obras",
       properties: ["openDirectory"],
@@ -116,8 +173,40 @@ function registerLocalBookHandlers(): void {
     );
   });
 
+  ipcMain.handle("local-books:add-paths", (_event, paths: unknown) => {
+    if (
+      !Array.isArray(paths) ||
+      !paths.every((path): path is string => typeof path === "string" && isAbsolute(path))
+    ) {
+      throw new Error("Os arquivos recebidos são inválidos.");
+    }
+    return addLocalBookPaths(app.getPath("userData"), paths);
+  });
+
+  ipcMain.handle("local-books:relocate", async (_event, rawId: unknown) => {
+    const bookId = requireBookId(rawId);
+    if (!mainWindow) throw new Error("A janela do Librio não está disponível.");
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "Localizar o arquivo desta obra",
+      properties: ["openFile"],
+      filters: [{ name: "Obras compatíveis", extensions: ["pdf", "epub", "cbr", "cbz"] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return relocateLocalBook(app.getPath("userData"), bookId, result.filePaths[0]);
+  });
+
+  ipcMain.handle("local-books:reveal", async (_event, rawId: unknown) => {
+    shell.showItemInFolder(
+      await getLocalBookPath(app.getPath("userData"), requireBookId(rawId)),
+    );
+  });
+
+  ipcMain.handle("local-books:remove-cover", (_event, rawId: unknown) =>
+    removeLocalBookCover(app.getPath("userData"), requireBookId(rawId)),
+  );
+
   ipcMain.handle("local-books:remove", (_event, bookId: unknown) => {
-    if (typeof bookId !== "string" || !/^[0-9a-f-]{36}$/i.test(bookId)) {
+    if (typeof bookId !== "string" || !BOOK_ID.test(bookId)) {
       throw new Error("O identificador da obra local é inválido.");
     }
     return removeLocalBook(app.getPath("userData"), bookId);
@@ -126,7 +215,7 @@ function registerLocalBookHandlers(): void {
   ipcMain.handle(
     "local-books:save-cover",
     (_event, bookId: unknown, cover: unknown) => {
-      if (typeof bookId !== "string" || !/^[0-9a-f-]{36}$/i.test(bookId)) {
+      if (typeof bookId !== "string" || !BOOK_ID.test(bookId)) {
         throw new Error("O identificador da obra local é inválido.");
       }
       if (!(cover instanceof Uint8Array)) {
@@ -143,7 +232,7 @@ function registerLocalBookProtocol(): void {
     const bookId = url.pathname.slice(1);
     if (
       (url.hostname !== "book" && url.hostname !== "cover") ||
-      !/^[0-9a-f-]{36}$/i.test(bookId) ||
+      !BOOK_ID.test(bookId) ||
       (request.method !== "GET" && request.method !== "HEAD")
     ) {
       return new Response("Not found", { status: 404 });
@@ -315,7 +404,7 @@ function registerDesktopUpdateHandlers(): void {
   ipcMain.handle("desktop-updates:check", async () => {
     if (!app.isPackaged) {
       return publishUpdateStatus("unsupported", {
-        message: "A verificacao de atualizacoes funciona na versao instalada do Librio.",
+        message: "A verificação de atualizações funciona na versão instalada do Librio.",
       });
     }
     try {
@@ -326,13 +415,13 @@ function registerDesktopUpdateHandlers(): void {
         message:
           error instanceof Error
             ? error.message
-            : "Nao foi possivel verificar atualizacoes.",
+            : "Não foi possível verificar atualizações.",
       });
     }
   });
   ipcMain.handle("desktop-updates:install", () => {
     if (currentUpdateStatus.status !== "downloaded") {
-      throw new Error("Ainda nao ha uma atualizacao pronta para instalar.");
+      throw new Error("Ainda não há uma atualização pronta para instalar.");
     }
     autoUpdater.quitAndInstall();
   });
@@ -359,7 +448,7 @@ function configureAutoUpdates(): void {
   });
   autoUpdater.on("error", (error) => {
     publishUpdateStatus("error", {
-      message: error.message || "Nao foi possivel verificar as atualizacoes.",
+      message: error.message || "Não foi possível verificar as atualizações.",
     });
     console.error("Não foi possível verificar/baixar atualizações do Librio:", error);
   });
@@ -374,10 +463,26 @@ function configureAutoUpdates(): void {
   });
 }
 
-void app.whenReady().then(async () => {
+// Uma segunda instância só entrega o arquivo pedido à janela já aberta.
+const isPrimaryInstance = app.requestSingleInstanceLock();
+if (!isPrimaryInstance) app.quit();
+
+app.on("second-instance", (_event, args) => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+  const [filePath] = bookPathsFromArguments(args);
+  if (filePath) void openBookFromSystem(filePath);
+});
+
+if (isPrimaryInstance) void app.whenReady().then(async () => {
+  registerWindowHandlers();
   registerLocalBookHandlers();
   registerDesktopUpdateHandlers();
   registerLocalBookProtocol();
+  const [requestedFile] = bookPathsFromArguments(process.argv.slice(1));
+  if (requestedFile) await openBookFromSystem(requestedFile);
   await createMainWindow();
   configureAutoUpdates();
 

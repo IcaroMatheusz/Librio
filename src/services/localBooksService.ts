@@ -24,10 +24,26 @@ export async function addLocalBooksFromDirectory(): Promise<LocalBook[]> {
   const bridge = getDesktopBridge();
   if (typeof bridge.addLocalBooksFromDirectory !== "function") {
     throw new Error(
-      "A integracao do app esta desatualizada. Atualize o Librio Desktop para importar pastas.",
+      "A integração do app está desatualizada. Atualize o Librio Desktop para importar pastas.",
     );
   }
   return bridge.addLocalBooksFromDirectory();
+}
+
+export async function addDroppedBooks(files: File[]): Promise<LocalBook[]> {
+  return getDesktopBridge().addDroppedBooks(files);
+}
+
+export async function relocateLocalBook(bookId: string): Promise<LocalBook | null> {
+  return getDesktopBridge().relocateLocalBook(bookId);
+}
+
+export async function revealLocalBook(bookId: string): Promise<void> {
+  return getDesktopBridge().revealLocalBook(bookId);
+}
+
+export async function removeLocalBookCover(bookId: string): Promise<void> {
+  return getDesktopBridge().removeLocalBookCover(bookId);
 }
 
 export async function removeLocalBook(bookId: string): Promise<void> {
@@ -41,21 +57,10 @@ export async function saveLocalBookCover(
   const bridge = getDesktopBridge();
   if (typeof bridge.saveLocalBookCover !== "function") {
     throw new Error(
-      "A integracao do app esta desatualizada. Atualize o Librio Desktop para importar pastas.",
+      "A integração do app está desatualizada. Atualize o Librio Desktop para importar pastas.",
     );
   }
   return bridge.saveLocalBookCover(bookId, new Uint8Array(await cover.arrayBuffer()));
-}
-
-export async function getLocalBookById(bookId: string): Promise<LocalBook> {
-  const book = (await getLocalBooks()).find((item) => item.id === bookId);
-  if (!book) throw new Error("Esta obra não existe na biblioteca local.");
-  if (!book.available) {
-    throw new Error(
-      `O arquivo “${book.title}” não está mais no local onde foi adicionado.`,
-    );
-  }
-  return book;
 }
 
 export async function getLocalBookFile(bookId: string): Promise<Blob> {

@@ -6,23 +6,14 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import {
-  ArrowLeft,
-  BookOpen,
-  BookUp,
-  Check,
-  FileArchive,
-  FileText,
-  ImagePlus,
-  LoaderCircle,
-  Sparkles,
-  Upload,
-} from "lucide-react";
+import { BookUp, Check, ImagePlus, LoaderCircle, Upload } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import sanjiSitting from "../../assets/sanjiwithchopper.png";
-import { UploadResultModal } from "../../components/library/UploadResultModal";
+import { Button, Field, Notice, ProgressBar } from "../../ui/controls";
+import { buttonClass } from "../../ui/styles";
 import { useAuth } from "../../contexts/useAuth";
+import { useShelf } from "../../shelf/shelfContext";
 import { uploadBook } from "../../services/booksService";
 import {
   getNativeBookFileInput,
@@ -37,9 +28,6 @@ import {
   prepareManualBookCover,
   type CoverPreviewProgress,
 } from "../../services/coverPreviewService";
-
-const inputClass =
-  "mt-2 w-full min-w-0 max-w-full rounded-xl border border-white/10 bg-[#171A27] px-4 py-3 text-white outline-none transition placeholder:text-slate-500 focus:border-violet-300 focus:ring-4 focus:ring-violet-300/10 disabled:cursor-not-allowed disabled:opacity-60";
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
@@ -90,6 +78,7 @@ function getFileDiagnostic(file: File) {
 
 export default function UploadPage() {
   const { user } = useAuth();
+  const { refresh } = useShelf();
   const navigate = useNavigate();
   const bookFileInputRef = useRef<HTMLInputElement>(null);
   const diagnosticRecorderRef = useRef<(code: string, message: string, details?: string) => void>(() => {});
@@ -618,6 +607,7 @@ export default function UploadPage() {
         coverUnavailable = true;
         coverError ??= "A capa não foi salva junto com a obra.";
       }
+      void refresh();
       setResult({
         type: "success",
         message: `${selectedTitle} foi adicionada à sua biblioteca.`,
@@ -641,366 +631,117 @@ export default function UploadPage() {
     }
   }
 
-  return (
-    <main className="relative min-h-screen overflow-hidden bg-[#171A27] text-white">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -left-40 top-40 size-96 rounded-full bg-violet-700/10 blur-3xl"
-      />
-      <header className="relative border-b border-white/[0.07] bg-[#171A27]/80">
-        <nav className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-8 lg:px-12">
-          <Link
-            to="/library"
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-slate-300 transition hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-200"
-          >
-            <ArrowLeft aria-hidden="true" size={18} />
-            Minha biblioteca
-          </Link>
-          <span className="inline-flex items-center gap-2 text-sm font-bold tracking-wide text-violet-100">
-            <BookOpen aria-hidden="true" size={18} className="text-violet-300" />
-            Librio
-          </span>
-        </nav>
-      </header>
+  const progressText =
+    uploadProgress !== null ? `${uploadProgress}%` : coverPreparation?.percent != null ? `Capa: ${coverPreparation.percent}%` : "Preparando…";
 
-      <div className="relative mx-auto w-full min-w-0 max-w-6xl px-4 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-12 lg:pt-12">
-        <header className="mb-8 max-w-2xl">
-          <p className="inline-flex items-center gap-2 rounded-full border border-violet-300/15 bg-violet-300/[0.07] px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-violet-200">
-            <Sparkles aria-hidden="true" size={14} />
-            Sua próxima aventura
-          </p>
-          <h1 className="mt-4 text-3xl font-black leading-tight tracking-tight sm:text-4xl lg:text-5xl">
-            Tem história nova{" "}
-            <span className="text-violet-300">chegando!</span>
-          </h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-slate-400 sm:text-base">
-            Guarde seus livros e quadrinhos favoritos num só lugar. Escolha um
-            arquivo, dê os detalhes e prepare a leitura.
-          </p>
-        </header>
+  function sendAnother() {
+    setResult(null);
+    setCoverUrl(null);
+    setFile(null);
+    setTitle("");
+    setAuthor("");
+    setManualCoverFile(null);
+    setManualCoverUrl(null);
+  }
 
-        <div className="grid w-full min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)] lg:gap-8">
-          <section className="w-full min-w-0 rounded-3xl border border-white/[0.09] bg-[#202435]/90 p-5 shadow-2xl shadow-black/20 sm:p-7 lg:p-8">
-            <header className="mb-6">
-              <h2 className="text-lg font-bold text-white">Adicionar uma obra</h2>
-              <p className="mt-1 text-sm text-slate-400">
-                Os campos marcados são necessários para salvar na biblioteca.
-              </p>
-            </header>
-            <form
-              noValidate
-              onSubmit={handleSubmit}
-              className="w-full min-w-0 space-y-5"
-            >
-              <div>
-                <label
-                  htmlFor="book-file"
-                  className="text-sm font-bold text-slate-200"
-                >
-                  Arquivo da obra
-                </label>
-                <div
-                  role="button"
-                  tabIndex={uploading ? -1 : 0}
-                  aria-label={file ? `Arquivo selecionado: ${file.name}` : "Escolher arquivo da obra"}
-                  aria-disabled={uploading}
-                  onClick={openBookFilePicker}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      openBookFilePicker();
-                    }
-                  }}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    if (!uploading) setIsBookFileDragging(true);
-                  }}
-                  onDragLeave={(event) => {
-                    const nextTarget = event.relatedTarget;
-                    if (
-                      nextTarget instanceof Node &&
-                      event.currentTarget.contains(nextTarget)
-                    ) {
-                      return;
-                    }
-                    setIsBookFileDragging(false);
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setIsBookFileDragging(false);
-                    if (uploading) return;
-                    recordDiagnostic("FILE_DROP", "Arquivo recebido por arrastar e soltar.", `files=${event.dataTransfer.files?.length ?? 0}`);
-                    handleFileChange(event.dataTransfer.files?.[0] ?? null);
-                  }}
-                  className={`group mt-2 flex min-h-36 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-5 text-center transition focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-200 ${
-                    uploading
-                      ? "cursor-not-allowed opacity-60"
-                      : isBookFileDragging
-                        ? "cursor-copy border-violet-300 bg-violet-300/[0.12] ring-4 ring-violet-300/10"
-                        : file
-                          ? "cursor-pointer border-violet-300/40 bg-violet-300/[0.07]"
-                          : "cursor-pointer border-white/15 bg-[#171A27]/70 hover:border-violet-300/40 hover:bg-violet-300/[0.04]"
-                  }`}
-                >
-                  <span className="mb-3 inline-flex size-11 items-center justify-center rounded-xl bg-violet-300/10 text-violet-200">
-                    {file ? (
-                      <Check aria-hidden="true" size={21} />
-                    ) : (
-                      <Upload aria-hidden="true" size={21} />
-                    )}
-                  </span>
-                  <span className="max-w-full break-all text-sm font-bold text-slate-100">
-                    {file ? file.name : "Escolha um arquivo"}
-                  </span>
-                  <span className="mt-3 inline-flex min-h-10 items-center justify-center rounded-lg bg-violet-400 px-4 py-2 text-sm font-bold text-[#1d1930] transition group-hover:bg-violet-300">
-                    {file ? "Trocar arquivo" : "Escolher arquivo"}
-                  </span>
-                  <span className="mt-2 text-xs text-slate-400">
-                    {file
-                      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB · pronto para enviar`
-                      : "PDF, EPUB, CBR ou CBZ · até 100 MB"}
-                  </span>
-                  {!file && (
-                    <span className="mt-1 text-xs text-slate-500">
-                      Clique ou toque para escolher; no computador, você também pode arrastar o arquivo até aqui.
-                    </span>
-                  )}
-                </div>
-                {pickerStatus && (
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className={`mt-2 flex items-center gap-2 text-sm ${pickerPending ? "text-violet-200" : "text-amber-200"}`}
-                  >
-                    {pickerPending && <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />}
-                    {pickerStatus}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <p className="text-sm font-bold text-slate-200">
-                  Capa personalizada{" "}
-                  <span className="font-normal text-slate-500">(opcional)</span>
-                </p>
-                <label
-                  className={`relative mt-2 flex min-h-24 cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-white/15 bg-[#171A27]/60 p-3 transition hover:border-violet-300/40 hover:bg-violet-300/[0.04] focus-within:ring-4 focus-within:ring-violet-300/10 ${
-                    uploading ? "cursor-not-allowed opacity-60" : ""
-                  }`}
-                >
-                  <input
-                    id="manual-book-cover"
-                    type="file"
-                    accept="image/*"
-                    disabled={uploading}
-                    onChange={handleManualCoverChange}
-                    className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                  />
-                  {manualCoverUrl ? (
-                    <img
-                      src={manualCoverUrl}
-                      alt="Prévia da capa personalizada"
-                      className="h-20 w-14 rounded-lg object-cover shadow-lg"
-                    />
-                  ) : (
-                    <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-violet-300/10 text-violet-200">
-                      <ImagePlus aria-hidden="true" size={22} />
-                    </span>
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold text-slate-100">
-                      {manualCoverFile
-                        ? manualCoverFile.name
-                        : "Escolher uma imagem para a capa"}
-                    </span>
-                    <span className="mt-1 block text-xs leading-5 text-slate-400">
-                      {manualCoverFile
-                        ? "A imagem será otimizada e enviada junto com a obra."
-                        : "Opcional · JPG, PNG ou WEBP · até 10 MB"}
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {uploading && (
-                <section
-                  aria-label="Progresso do envio"
-                  aria-live="polite"
-                  className="w-full min-w-0 max-w-full rounded-2xl border border-violet-300/15 bg-violet-300/[0.05] p-4"
-                >
-                  <div className="mb-2 flex items-center justify-between gap-3 text-sm">
-                    <p className="flex min-w-0 items-center gap-2 font-semibold text-slate-100">
-                      {uploadProgress === null ? <LoaderCircle aria-hidden="true" size={16} className="shrink-0 animate-spin text-violet-200" /> : <Check aria-hidden="true" size={16} className="shrink-0 text-violet-200" />}
-                      <span className="truncate">{uploadStage}</span>
-                    </p>
-                    <p className="shrink-0 tabular-nums text-violet-200">
-                      {uploadProgress === null
-                        ? "Aguardando envio…"
-                        : `${uploadProgress}%`}
-                    </p>
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label="Progresso do envio do arquivo"
-                    aria-valuenow={uploadProgress ?? undefined}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuetext={
-                      uploadProgress === null
-                        ? uploadStage || "Preparando o envio"
-                        : `${uploadProgress}% enviado`
-                    }
-                    className="h-2 overflow-hidden rounded-full bg-white/10"
-                  >
-                    <div
-                      className={`h-full rounded-full bg-violet-400 transition-[width] duration-150 ${
-                        uploadProgress === null
-                          ? "w-2/5 animate-pulse"
-                          : ""
-                      }`}
-                      style={
-                        uploadProgress === null
-                          ? undefined
-                          : { width: `${uploadProgress}%` }
-                      }
-                    />
-                  </div>
-                  <p className="mt-2 text-xs text-slate-400">
-                    Tempo decorrido: {Math.floor(uploadElapsedSeconds / 60)}m {uploadElapsedSeconds % 60}s
-                    {uploadProgress === null
-                      ? " · aguardando resposta desta etapa"
-                      : uploadStage.toLowerCase().includes("enviando bytes")
-                        ? " · transferência de bytes"
-                        : " · bytes enviados, aguardando confirmação"}
-                  </p>
-                </section>
-              )}
-
-              <div>
-                <label
-                  htmlFor="book-title"
-                  className="text-sm font-semibold text-slate-200"
-                >
-                  Título
-                </label>
-                <input
-                  id="book-title"
-                  type="text"
-                  required
-                  maxLength={200}
-                  disabled={uploading}
-                  value={title}
-                  placeholder="Ex.: A aventura começa"
-                  onChange={(event) => setTitle(event.target.value)}
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="book-author"
-                  className="text-sm font-semibold text-slate-200"
-                >
-                  Autor
-                </label>
-                <input
-                  id="book-author"
-                  type="text"
-                  maxLength={160}
-                  disabled={uploading}
-                  value={author}
-                  placeholder="Nome do autor (opcional)"
-                  onChange={(event) => setAuthor(event.target.value)}
-                  className={inputClass}
-                />
-              </div>
-
-              <footer className="flex flex-col-reverse gap-3 border-t border-white/10 pt-5 sm:flex-row sm:justify-end">
-                <Link
-                  to="/library"
-                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/15 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-200"
-                >
-                  Cancelar
-                </Link>
-                <button
-                  type="submit"
-                  disabled={uploading}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-violet-400 px-5 py-3 text-sm font-extrabold text-[#1d1930] shadow-lg shadow-violet-950/20 transition hover:-translate-y-0.5 hover:bg-violet-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white disabled:cursor-wait disabled:opacity-60"
-                >
-                  <BookUp aria-hidden="true" size={17} />
-                  {uploading ? "Enviando..." : "Enviar obra"}
-                </button>
-              </footer>
-            </form>
-          </section>
-
-          <aside className="relative min-h-[300px] overflow-hidden rounded-3xl border border-violet-200/10 bg-gradient-to-br from-[#322b55] via-[#282442] to-[#1d2030] p-6 shadow-2xl shadow-black/20 sm:min-h-[350px] sm:p-8 lg:sticky lg:top-8 lg:min-h-[560px]">
-            <div
-              aria-hidden="true"
-              className="absolute -right-14 -top-14 size-56 rounded-full bg-fuchsia-400/10 blur-3xl"
-            />
-            <div className="relative z-10 max-w-[62%] sm:max-w-[58%] lg:max-w-[65%]">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-violet-100">
-                <Sparkles aria-hidden="true" size={12} />
-                Clima de leitura
-              </span>
-              <h2 className="mt-4 text-2xl font-black leading-tight text-white sm:text-3xl">
-                Um cantinho para cada aventura.
-              </h2>
-              <p className="mt-3 text-sm leading-6 text-violet-100/70">
-                Sua coleção, suas regras. Deixe tudo pronto para a próxima
-                página.
-              </p>
-            </div>
-            <img
-              src={sanjiSitting}
-              alt="Sanji e Chopper"
-              className="pointer-events-none absolute -bottom-5 -right-3 z-0 h-[78%] w-[52%] object-contain object-bottom drop-shadow-[0_16px_30px_rgba(0,0,0,0.35)] sm:-bottom-8 sm:right-0 sm:h-[88%] sm:w-[53%] lg:-bottom-8 lg:right-[-5%] lg:h-[86%] lg:w-[72%]"
-            />
-            <div className="absolute bottom-5 left-5 right-5 z-10 flex flex-wrap gap-2 sm:bottom-7 sm:left-8 sm:right-8">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#171A27]/55 px-3 py-1.5 text-xs font-semibold text-slate-200 backdrop-blur">
-                <FileText aria-hidden="true" size={14} className="text-rose-200" />
-                PDF
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#171A27]/55 px-3 py-1.5 text-xs font-semibold text-slate-200 backdrop-blur">
-                <FileArchive aria-hidden="true" size={14} className="text-amber-200" />
-                CBR / CBZ
-              </span>
-            </div>
-          </aside>
+  if (result?.type === "success") {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-16 text-center">
+        {coverUrl && <img src={coverUrl} alt="Capa da obra enviada" className="mb-6 h-56 rounded-md object-contain" />}
+        <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
+          <Check aria-hidden="true" size={24} className="text-good" />
+          Obra enviada
+        </h1>
+        <p role="status" className="mt-2 text-sm text-soft">{result.message}</p>
+        {result.coverUnavailable && (
+          <p className="mt-2 text-sm text-mute">Ela ficou sem capa por enquanto. Você pode escolher uma em Editar, na estante.</p>
+        )}
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Button variant="primary" onClick={() => navigate("/library", { replace: true })}>Ver na estante</Button>
+          <Button onClick={sendAnother}>Enviar outra</Button>
         </div>
       </div>
-      {coverPreparation && (
-        <UploadResultModal
-          type="progress"
-          message="Estamos preparando a capa antes de enviar sua obra."
-          progress={coverPreparation}
-        />
-      )}
-      {result && (
-        <UploadResultModal
-          type={result.type}
-          message={result.message}
-          coverUrl={result.type === "success" ? coverUrl : null}
-          coverError={result.coverError}
-          coverUnavailable={
-            result.type === "success" && result.coverUnavailable
-          }
-          onClose={() => {
-            setResult(null);
-            setCoverUrl(null);
-          }}
-          onLibraryClick={
-            result.type === "success"
-              ? () => {
-                  setResult(null);
-                  setCoverUrl(null);
-                  navigate("/library", { replace: true });
-                }
-              : undefined
-          }
-        />
-      )}
-    </main>
+    );
+  }
+
+  return (
+    <div className="mx-auto grid max-w-5xl gap-10 px-4 pt-5 pb-16 sm:px-7 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight">Enviar para a nuvem</h1>
+        <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-mute">
+          A obra fica disponível no computador, no celular e no site. Para ler só neste computador, basta adicionar o arquivo à estante.
+        </p>
+        <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={openBookFilePicker}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!uploading) setIsBookFileDragging(true);
+            }}
+            onDragLeave={() => setIsBookFileDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setIsBookFileDragging(false);
+              if (uploading) return;
+              recordDiagnostic("FILE_DROP", "Arquivo recebido por arrastar e soltar.", `files=${event.dataTransfer.files?.length ?? 0}`);
+              handleFileChange(event.dataTransfer.files?.[0] ?? null);
+            }}
+            className={`flex min-h-40 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed px-4 py-6 text-center transition-colors disabled:opacity-60 ${
+              isBookFileDragging || file ? "border-accent bg-tint" : "border-control hover:border-accent hover:bg-hover"
+            }`}
+          >
+            {file ? <Check aria-hidden="true" size={24} className="text-accent-text" /> : <Upload aria-hidden="true" size={24} className="text-accent-text" />}
+            <span className="mt-2 max-w-full text-sm font-bold break-all">{file ? file.name : "Escolha um arquivo ou solte aqui"}</span>
+            <span className="text-xs text-mute">
+              {file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB · clique para trocar` : "PDF, EPUB, CBR ou CBZ de até 100 MB"}
+            </span>
+          </button>
+          {pickerStatus && (
+            <p role="status" className="flex items-center gap-2 text-sm text-soft">
+              {pickerPending && <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />}
+              {pickerStatus}
+            </p>
+          )}
+          <Field label="Título" required maxLength={200} disabled={uploading} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <Field label="Autoria (opcional)" maxLength={160} disabled={uploading} value={author} onChange={(event) => setAuthor(event.target.value)} />
+          <div className="flex items-center gap-4">
+            {manualCoverUrl && <img src={manualCoverUrl} alt="Capa escolhida" className="h-20 w-14 rounded object-cover" />}
+            <label className={`${buttonClass()} cursor-pointer has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-accent`}>
+              <ImagePlus aria-hidden="true" size={16} />
+              {manualCoverFile ? "Trocar capa" : "Escolher capa"}
+              <input type="file" accept="image/*" disabled={uploading} onChange={handleManualCoverChange} className="sr-only" />
+            </label>
+            <span className="text-xs text-mute">Sem escolha, usamos a primeira página.</span>
+          </div>
+          {uploading && (
+            <section aria-label="Progresso do envio" aria-live="polite">
+              <p className="mb-2 flex justify-between gap-3 text-sm">
+                <span className="truncate font-semibold">{uploadStage}</span>
+                <span className="shrink-0 text-mute tabular-nums">{progressText}</span>
+              </p>
+              <ProgressBar value={uploadProgress ?? 0} label="Progresso do envio do arquivo" />
+              {uploadElapsedSeconds > 0 && (
+                <p className="mt-2 text-xs text-mute tabular-nums">
+                  {Math.floor(uploadElapsedSeconds / 60)} min {uploadElapsedSeconds % 60} s
+                </p>
+              )}
+            </section>
+          )}
+          {result && <Notice tone="error">{result.message}</Notice>}
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" icon={BookUp} busy={uploading}>
+              {uploading ? "Enviando…" : "Enviar obra"}
+            </Button>
+            <Link to="/library" className={buttonClass("quiet")}>Cancelar</Link>
+          </div>
+        </form>
+      </div>
+      <aside className="hidden lg:block">
+        <img src={sanjiSitting} alt="" className="mt-24 w-full object-contain" />
+      </aside>
+    </div>
   );
 }

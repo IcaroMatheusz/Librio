@@ -6,16 +6,37 @@ Electron.
 
 ## Funcionalidades
 
-- Cadastro, login e perfil de usuário.
-- Biblioteca na nuvem para arquivos PDF, EPUB, CBR e CBZ.
-- Leitura de PDFs, EPUBs e quadrinhos, com salvamento do progresso.
-- Capas geradas a partir do arquivo ou selecionadas pelo usuário.
-- Organização de PDFs em volumes.
-- Autor opcional no envio e editável pelo menu de contexto do card na biblioteca.
-- Aplicativo desktop com biblioteca local: os arquivos continuam nos locais
-  originais do computador e não são enviados à nuvem.
-- Capas e progresso de leitura das obras locais.
-- Atualizações automáticas do desktop a partir das releases do GitHub.
+- Estante única com arquivos do computador e obras da nuvem, séries, volumes,
+  categorias, filtros, busca, seleção múltipla e "Continuar lendo".
+- Leitor de PDF, CBR e CBZ com página dupla automática, modo mangá, rolagem,
+  zoom, miniaturas, tela cheia e passagem direta para a próxima edição.
+- Leitor de EPUB com colunas, rolagem, fontes, temas e leitura rápida (RSVP).
+- Detecção de séries pelo nome dos arquivos, edição de metadados, capas e
+  banners, e consulta opcional à Open Library.
+- Progresso sincronizado entre computador e celular, com leitura sem internet
+  das obras já baixadas.
+- Estatísticas de leitura guardadas no próprio aparelho.
+- Envio de PDF, EPUB, CBR e CBZ para a nuvem.
+- No desktop: uso sem conta, importação por arrastar e soltar, abertura de CBZ
+  e CBR pelo Explorador do Windows e atualizações automáticas. Os arquivos
+  locais continuam nas pastas originais e não são enviados à nuvem.
+
+### Atalhos do leitor de quadrinhos
+
+| Tecla | Ação |
+| --- | --- |
+| `→` `←` `Espaço` | Avança e volta (invertidas no modo mangá) |
+| `+` `-` `0` | Amplia, reduz e volta ao ajuste da página |
+| `P` | Mostra todas as páginas |
+| `F` | Tela cheia |
+| `N` `B` | Próxima edição e edição anterior |
+| `Esc` | Volta à estante |
+
+### Código compartilhado com o celular
+
+O desktop e o site reutilizam a lógica pura de `mobile/src/lib` pelo alias
+`@shared/*`. Esses módulos não podem importar React Native nem Expo; o
+`AsyncStorage` é substituído por `src/lib/asyncStorage.ts` (IndexedDB).
 
 ## Tecnologias
 

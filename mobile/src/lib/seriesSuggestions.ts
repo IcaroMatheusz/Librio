@@ -10,14 +10,17 @@ export function editorialSearch(value: string) {
 }
 
 const numbered = /^(.*?)[\s_.–—-]*(?:#\s*|(?:issue|edi[cç][aã]o|cap[ií]tulo|chapter|ch\.?|vol\.?|volume|tomo)[\s_.#-]+)(\d+(?:[.,]\d+)?)(?:\s*[-–—:]\s*.+)?$/iu;
+// "Guerra Secreta 001", "Guerras Secretas 03 de 09": o número final basta porque a sugestão exige duas edições com o mesmo nome.
+const trailing = /^(.*?\p{L}.*?)[\s_.–—-]+(\d{1,3})(?:\s*(?:de|of)\s*\d{1,3})?$/iu;
+const scanNotes = /(?:\s*(?:\([^()]*\)|\[[^[\]]*\]))+$/u;
 const sequenceNumber = /^\d+(?:[.,]\d+)?$/;
 const special = /^(.*?)[\s_.–—-]+((?:anual|annual|especial|special|extra)(?:\s*#?\s*\d+)?)$/iu;
 
 export function seriesEvidence(candidate: Candidate): Evidence | undefined {
   const metadata = candidate.metadata;
   const filename = candidate.filename?.replace(/\.(?:pdf|epub|cbr|cbz)$/i, '') || candidate.title;
-  const pleasant = filename.replaceAll('_', ' ');
-  const parsed = pleasant.match(numbered) ?? candidate.title.match(numbered) ?? pleasant.match(special);
+  const pleasant = filename.replaceAll('_', ' ').replace(scanNotes, '').trim() || filename;
+  const parsed = pleasant.match(numbered) ?? candidate.title.match(numbered) ?? pleasant.match(special) ?? pleasant.match(trailing);
   const bare = pleasant.match(/^(\d+(?:[.,]\d+)?)(?:\s+[-–—]\s+.+)?$/);
   if (metadata?.series && parsed?.[1] && editorialSearch(metadata.series) !== editorialSearch(parsed[1])) return;
   if (!metadata?.series && !parsed && bare && metadata?.title && editorialSearch(metadata.title) !== editorialSearch(pleasant)

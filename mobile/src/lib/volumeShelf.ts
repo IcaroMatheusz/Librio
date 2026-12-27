@@ -1,8 +1,8 @@
 import { compareChapterTitles } from './chapterNavigation';
-import type { ShelfVolume } from './cloudShelf';
-import type { EditorialEntry } from './editorialShelf';
+import type { EditorialEntry } from './editorialEntry';
 import type { Collection } from './organization';
 import { editorialSearch } from './seriesSuggestions';
+import type { ShelfVolume } from './types';
 
 export type VolumeSort = 'name' | 'created' | 'recent' | 'progress';
 export const volumeSortOptions: ReadonlyArray<{ value: VolumeSort; label: string }> = [

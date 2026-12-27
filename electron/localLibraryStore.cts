@@ -9,7 +9,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 
 import type { LocalBook, LocalBookFileType } from "../shared/desktop.js";
 
@@ -21,6 +21,7 @@ interface StoredLocalBook {
   file_size: number;
   added_at: string;
   file_path: string;
+  folder?: string;
 }
 
 const BOOKS_FILE_NAME = "local-books.json";
@@ -48,7 +49,8 @@ function isStoredLocalBook(value: unknown): value is StoredLocalBook {
     typeof book.file_size === "number" &&
     Number.isFinite(book.file_size) &&
     typeof book.added_at === "string" &&
-    typeof book.file_path === "string"
+    typeof book.file_path === "string" &&
+    (book.folder === undefined || typeof book.folder === "string")
   );
 }
 
@@ -144,6 +146,7 @@ async function toLocalBook(
     file_size: book.file_size,
     added_at: book.added_at,
     available,
+    ...(book.folder ? { folder: book.folder } : {}),
   };
 }
 
@@ -161,6 +164,7 @@ export async function listLocalBooks(
 export async function addLocalBooks(
   userDataPath: string,
   selectedPaths: string[],
+  fromDirectory = false,
 ): Promise<LocalBook[]> {
   const books = await readBooks(userDataPath);
   const knownPaths = new Set(
@@ -198,6 +202,7 @@ export async function addLocalBooks(
       file_size: fileStat.size,
       added_at: new Date().toISOString(),
       file_path: filePath,
+      ...(fromDirectory ? { folder: basename(dirname(filePath)) } : {}),
     });
   }
 
@@ -216,7 +221,7 @@ async function findSupportedFiles(directoryPath: string): Promise<string[]> {
     entries = await readdir(directoryPath, { withFileTypes: true });
   } catch (error) {
     throw new Error(
-      `Nao foi possivel ler a pasta "${directoryPath}": ${error instanceof Error ? error.message : "erro desconhecido"}`,
+      `Não foi possível ler a pasta "${directoryPath}": ${error instanceof Error ? error.message : "erro desconhecido"}`,
     );
   }
 
@@ -252,18 +257,92 @@ export async function addLocalBooksFromDirectory(
     directoryStat = await stat(resolvedDirectory);
   } catch (error) {
     throw new Error(
-      `Nao foi possivel acessar a pasta selecionada: ${error instanceof Error ? error.message : "erro desconhecido"}`,
+      `Não foi possível acessar a pasta selecionada: ${error instanceof Error ? error.message : "erro desconhecido"}`,
     );
   }
   if (!directoryStat.isDirectory()) {
-    throw new Error("O local selecionado nao e uma pasta.");
+    throw new Error("O local selecionado não é uma pasta.");
   }
 
   const selectedPaths = await findSupportedFiles(resolvedDirectory);
   if (selectedPaths.length === 0) {
-    throw new Error("Nao foram encontrados arquivos PDF, EPUB, CBR ou CBZ nesta pasta.");
+    throw new Error("Não foram encontrados arquivos PDF, EPUB, CBR ou CBZ nesta pasta.");
   }
-  return addLocalBooks(userDataPath, selectedPaths);
+  return addLocalBooks(userDataPath, selectedPaths, true);
+}
+
+/** Aceita arquivos e pastas misturados e ignora formatos que o Librio não lê. */
+export async function addLocalBookPaths(
+  userDataPath: string,
+  paths: string[],
+): Promise<LocalBook[]> {
+  const files: string[] = [];
+  const added: LocalBook[] = [];
+  for (const path of paths) {
+    const pathStat = await stat(resolve(path));
+    if (pathStat.isDirectory()) {
+      added.push(...(await addLocalBooksFromDirectory(userDataPath, path)));
+    } else if (isSupportedFileType(extname(path).slice(1).toLowerCase())) {
+      files.push(path);
+    }
+  }
+  if (files.length === 0 && added.length === 0 && paths.length > 0) {
+    const allDirectories = (
+      await Promise.all(paths.map(async (path) => (await stat(resolve(path))).isDirectory()))
+    ).every(Boolean);
+    if (!allDirectories) throw new Error("O Librio lê arquivos PDF, EPUB, CBR e CBZ.");
+  }
+  return [...added, ...(await addLocalBooks(userDataPath, files))];
+}
+
+export async function findLocalBookByPath(
+  userDataPath: string,
+  filePath: string,
+): Promise<string | null> {
+  const target = resolve(filePath).toLocaleLowerCase();
+  const book = (await readBooks(userDataPath)).find(
+    (item) => resolve(item.file_path).toLocaleLowerCase() === target,
+  );
+  return book?.id ?? null;
+}
+
+export async function relocateLocalBook(
+  userDataPath: string,
+  bookId: string,
+  filePath: string,
+): Promise<LocalBook> {
+  const books = await readBooks(userDataPath);
+  const book = books.find((item) => item.id === bookId);
+  if (!book) throw new Error("Esta obra não existe na biblioteca local.");
+  const resolvedPath = resolve(filePath);
+  const fileType = extname(resolvedPath).slice(1).toLowerCase();
+  if (fileType !== book.file_type) {
+    throw new Error(`Escolha um arquivo .${book.file_type} para reconectar esta obra.`);
+  }
+  if (
+    books.some(
+      (item) =>
+        item.id !== bookId &&
+        resolve(item.file_path).toLocaleLowerCase() === resolvedPath.toLocaleLowerCase(),
+    )
+  ) {
+    throw new Error("Este arquivo já pertence a outra obra do acervo.");
+  }
+  const fileStat = await stat(resolvedPath);
+  if (!fileStat.isFile()) throw new Error("O caminho escolhido não é um arquivo.");
+  const updated = { ...book, file_path: resolvedPath, file_size: fileStat.size };
+  await writeBooks(
+    userDataPath,
+    books.map((item) => (item.id === bookId ? updated : item)),
+  );
+  return toLocalBook(userDataPath, updated, true);
+}
+
+export async function removeLocalBookCover(
+  userDataPath: string,
+  bookId: string,
+): Promise<void> {
+  await rm(getLocalBookCoverPath(userDataPath, bookId), { force: true });
 }
 
 export async function saveLocalBookCover(

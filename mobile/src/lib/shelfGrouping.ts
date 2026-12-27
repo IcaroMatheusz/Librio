@@ -1,8 +1,7 @@
-import { editionLookup } from './editorialShelf';
+import { editionLookup, type EditorialEntry } from './editorialEntry';
 import { aggregateProgress, type Collection } from './organization';
 import { filterLibrary, type LibraryEntry, type LibraryFilters, type ReadingFilter } from './libraryEntries';
 import { editorialSearch } from './seriesSuggestions';
-import type { EditorialEntry } from './editorialShelf';
 
 export type ShelfTile = { entry: LibraryEntry; group?: Collection };
 
