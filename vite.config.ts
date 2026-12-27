@@ -25,6 +25,9 @@ export default defineConfig(({ mode }) => {
     define: {
       __LIBRIO_VERSION__: JSON.stringify(packageInfo.version),
     },
+    // Sem isto, os arquivos de mobile/src/lib usariam o mobile/tsconfig.json,
+    // que estende o Expo e não existe quando só o desktop é instalado (CI).
+    tsconfig: './tsconfig.app.json',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
