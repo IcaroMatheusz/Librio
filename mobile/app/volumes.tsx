@@ -6,6 +6,7 @@ import { AppSheet, useFeedback } from '../src/components/AppSheet';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { FormField } from '../src/components/AccountForm';
 import { LoadingIndicator } from '../src/components/Loading';
+import { Wizard } from '../src/components/Wizard';
 import { LibraryButton, LibraryIconButton, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { getBookCoverUrl } from '../src/lib/library';
 import { getShelfUserId, requireSupabase } from '../src/lib/supabase';
@@ -161,7 +162,7 @@ function Volumes() {
       </View>
       {!!book && <LibraryButton label="Ver todos os volumes" variant="quiet" onPress={() => router.setParams({ book: '' })} />}
       {loading ? <LoadingIndicator label="Carregando volumes…" /> : !shown.length && <Surface style={s.empty}>
-        <BookIcon size={30} /><Heading>{book ? 'Obra sem volume' : 'Sua coleção de volumes'}</Heading>
+        <Wizard mood="winking" /><Heading>{book ? 'Obra sem volume' : 'Sua coleção de volumes'}</Heading>
         <Text style={[libraryType.body, s.center, { color: colors.secondary }]}>Escolha duas ou mais obras da estante para ler em sequência.</Text>
       </Surface>}
       <View style={[s.volumeGrid, isLargeTablet && s.volumeGridWide]}>

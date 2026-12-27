@@ -5,6 +5,7 @@ import { positionInChapter } from "@shared/chapterNavigation";
 import { validReadingContext, type ReadingContext } from "@shared/organization";
 
 import { Cover } from "../../components/Cover";
+import { Wizard } from "../../components/Wizard";
 import { EpubReader, type EpubPosition } from "../../reader/EpubReader";
 import { FixedReader } from "../../reader/FixedReader";
 import { percentAt } from "../../reader/layout";
@@ -144,7 +145,7 @@ function OpenBook({ entry, requested, edge }: { entry: ShelfEntry; requested?: R
 
   return (
     <main className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 bg-canvas p-6 text-center">
-      <Cover entry={entry} className="w-36" />
+      {error ? <Wizard mood="angry" className="w-40" /> : <Cover entry={entry} className="w-36" />}
       {error ? (
         <div role="alert" className="max-w-md">
           <h1 className="text-lg font-bold text-balance">{entry.title}</h1>
@@ -335,7 +336,7 @@ function Reading({
     const target = direction > 0 ? next : previous;
     return (
       <div className="flex max-w-sm flex-col items-center text-center">
-        {target && <Cover entry={target} className="mb-5 w-32" />}
+        {target ? <Cover entry={target} className="mb-5 w-32" /> : <Wizard mood="happy" className="mb-4 w-40" />}
         <h2 className="text-xl font-bold text-balance">
           {target ? target.title : collection && editions.length > 1 ? `Você terminou ${collection}` : "Fim da leitura"}
         </h2>

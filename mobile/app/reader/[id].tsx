@@ -8,7 +8,7 @@ import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } 
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { Action, BookIcon, useResponsiveLayout } from '../../src/components/atoms';
+import { Action, useResponsiveLayout } from '../../src/components/atoms';
 import ComicReader from '../../src/components/ComicReader';
 import PdfReader, { type ReadingMode } from '../../src/components/PdfReader';
 import RarExtractor from '../../src/components/RarExtractor';
@@ -25,6 +25,7 @@ import { boundPercent, cloudProgressKey, readCheckpoint, recordReading, recordVo
 import { IconButton } from '../../src/components/IconButton';
 import { useReaderSettings } from '../../src/components/ReaderSettings';
 import { LoadingIndicator } from '../../src/components/Loading';
+import { Wizard } from '../../src/components/Wizard';
 import { PagePicker } from '../../src/components/PagePicker';
 import { ReadingProgress } from '../../src/components/ReadingProgress';
 import type { PageCommand } from '../../src/lib/pageNavigation';
@@ -617,7 +618,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           <View style={s.messageLayer}>
             {error ? (
               <View style={s.message}>
-                <BookIcon size={30} />
+                <Wizard mood="angry" size={132} />
                 <Text accessibilityRole="header" style={s.messageTitle}>Não foi possível abrir</Text>
                 <Text style={s.messageCopy}>{error}</Text>
                 <Action disabled={reconnecting} title={recover ? 'Selecionar arquivo original' : 'Tentar novamente'} onPress={recover ? () => void reconnect() : retry} />

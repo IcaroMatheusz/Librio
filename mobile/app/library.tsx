@@ -7,6 +7,7 @@ import type { Directory, File } from 'expo-file-system';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useResponsiveLayout } from '../src/components/atoms';
 import { BrandLogo } from '../src/components/BrandLogo';
+import { Wizard } from '../src/components/Wizard';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { LibraryMasthead, LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
 import { LibrarySheets, useLibraryFeedback, type LibrarySheet } from '../src/components/LibrarySheets';
@@ -629,7 +630,7 @@ function Library() {
             ))}</View>
           </View>
         ) : <View style={[s.empty, { backgroundColor: colors.surface }]}>
-          <Lucide name={searching ? 'search' : 'book-open'} color={colors.accent} size={26} />
+          <Wizard mood={searching ? 'confused' : entries.length ? 'winking' : cloudError && userId ? 'sleeping' : 'neutral'} />
           <Text style={[libraryType.section, { color: colors.text }]}>{searching ? 'Nenhum resultado' : entries.length ? 'Obras nos volumes' : 'Estante vazia'}</Text>
           <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{searching ? 'Tente outro termo ou ajuste os filtros.'
             : entries.length ? 'Abra um volume ou veja todos os arquivos.'

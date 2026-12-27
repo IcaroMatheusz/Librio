@@ -67,11 +67,11 @@ export default function StatisticsPage() {
         />
       </header>
       {failed ? (
-        <EmptyState title="Estatísticas indisponíveis">Não foi possível ler o histórico deste aparelho. Reabra o Librio e tente de novo.</EmptyState>
+        <EmptyState wizard="sad" title="Estatísticas indisponíveis">Não foi possível ler o histórico deste aparelho. Reabra o Librio e tente de novo.</EmptyState>
       ) : !data || !summary || !all ? (
         <p role="status" className="mt-10 text-sm text-mute">Somando suas leituras…</p>
       ) : !summary.duration ? (
-        <EmptyState title={data.records.length ? "Sem leituras neste período" : "Sua próxima leitura começa aqui"}>
+        <EmptyState wizard={data.records.length ? "sleeping" : "reading"} title={data.records.length ? "Sem leituras neste período" : "Sua próxima leitura começa aqui"}>
           {data.records.length
             ? "Escolha outro período para ver seu histórico."
             : "O Librio registra o tempo ativo e as páginas lidas neste aparelho, mesmo sem internet. Abra uma obra para começar."}

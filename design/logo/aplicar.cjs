@@ -10,7 +10,7 @@ x=114;i();rect(x,28,180);
 ring(x+A);x+=140;rect(x,86,122);{const a=-58*Math.PI/180,k=x+A,f=q=>`${n(k+q*Math.cos(a))} ${n(cy+q*Math.sin(a))}`;d+=`M${x} ${cy}A${A} ${A} 0 0 1 ${f(A)}L${f(I)}A${I} ${I} 0 0 0 ${x+S} ${cy}Z`;x+=106}
 i();x-=6;ring(x+A);x+=134;dot=circ(x+20,188,20);const W=x+40;
 const lens=(xs,y,o,q,r)=>xs.map(c=>circ(c,y,o)+circ(c,y,q,0)).join('')+r;
-const G=lens([92,164],156,26,14,'M117 151H139V161H117Z'),GP=lens([88,168],160,30,15,'M117 153H139V167H117Z'),GC=lens([90,166],157,30,20,'M119 152H137V162H119Z');
+const G=lens([92,164],156,26,14,'M117 151H139V161H117Z'),GP=lens([88,168],160,30,15,'M117 153H139V167H117Z');
 const miniD=mini('a','b').match(/ d="([^"]+)"/)[1];
 fs.writeFileSync(at('src/components/Brand.tsx'),`// Traçados gerados por design/logo/aplicar.cjs.
 const hat = "${K.HAT}";
@@ -18,7 +18,6 @@ const book = "${K.PG}";
 const glasses = "${G}";
 const compact = "${miniD}";
 const compactGlasses = "${GP}";
-const wideGlasses = "${GC}";
 const word = "${d}";
 const dot = "${dot}";
 
@@ -57,17 +56,6 @@ export function BrandSymbol({ className }: Props) {
   );
 }
 
-/** O mago como personagem: um olho aberto, outro cerrado e o chapéu torto. */
-export function ConfusedWizard({ className }: Props) {
-  return (
-    <svg viewBox="-12 -24 280 296" aria-hidden="true" className={className}>
-      <path d={hat} transform="translate(0 -11) rotate(-8 128 114)" className="fill-accent" />
-      <path d={book} transform="translate(0 9)" className="fill-accent" />
-      <path d={wideGlasses} className="fill-mark" />
-      <path d="${circ(90,157,10)}M155 153H177V161H155Z" className="fill-accent" />
-    </svg>
-  );
-}
 `);
 (async()=>{const b=await require('playwright').chromium.launch({channel:'msedge'}),p=await b.newPage();
  const png=async(s,w,h,f)=>{await p.setViewportSize({width:w,height:h});await p.setContent(`<style>*{margin:0}svg{display:block;width:${w}px;height:${h}px}</style>${s}`);const o=await p.screenshot({omitBackground:!f});if(f&&typeof f==='string')fs.writeFileSync(f,o);return o};

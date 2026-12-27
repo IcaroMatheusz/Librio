@@ -29,6 +29,7 @@ import { useAppTheme } from "../ui/theme";
 import { errorText, useToast } from "../ui/toastContext";
 import { BrandLogo, BrandSymbol } from "./Brand";
 import { StorageMeter } from "./StorageMeter";
+import { Wizard } from "./Wizard";
 
 export function AppShell() {
   return (
@@ -148,10 +149,10 @@ function Sidebar() {
       </nav>
       <div className="flex items-center gap-1 md:mt-auto md:flex-col md:items-stretch">
         {isOffline && (
-          <p className="mb-2 hidden items-start gap-2 px-3 text-xs leading-snug text-mute lg:flex">
-            <CloudOff aria-hidden="true" size={15} className="mt-px shrink-0" />
-            Sem conexão. Você pode ler o que está neste computador.
-          </p>
+          <div className="mb-3 hidden px-3 lg:block [@media(max-height:620px)]:[&>svg]:hidden">
+            <Wizard mood="sleeping" className="mb-2 w-24" />
+            <p className="text-xs leading-snug text-mute">Sem conexão. Você pode ler o que está neste computador.</p>
+          </div>
         )}
         <div className="hidden px-3 pb-3 lg:block">{shelf.account && !isOffline && <StorageMeter key={shelf.entries.length} />}</div>
         <NavLink to="/download" title="Librio no celular" className={({ isActive }) => `${link(isActive)} max-md:hidden`}>

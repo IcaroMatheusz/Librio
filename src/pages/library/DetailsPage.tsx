@@ -33,7 +33,7 @@ function Missing() {
   const navigate = useNavigate();
   if (!ready || refreshing) return <p role="status" className="p-10 text-sm text-mute">Abrindo…</p>;
   return (
-    <EmptyState title="Isto não está mais na estante" actions={<Button variant="primary" onClick={() => navigate("/library")}>Voltar à estante</Button>}>
+    <EmptyState wizard="sad" title="Isto não está mais na estante" actions={<Button variant="primary" onClick={() => navigate("/library")}>Voltar à estante</Button>}>
       A obra ou coleção pode ter sido removida, ou pertence a outra conta.
     </EmptyState>
   );
@@ -300,7 +300,7 @@ function CollectionDetails({ group }: { group: Collection }) {
             />
           </div>
           {members.length === 0 ? (
-            <EmptyState title="Ainda sem obras" actions={<Button variant="primary" onClick={() => actions.editCollection(group)}>Escolher obras</Button>}>
+            <EmptyState wizard="neutral" title="Ainda sem obras" actions={<Button variant="primary" onClick={() => actions.editCollection(group)}>Escolher obras</Button>}>
               Escolha as edições e arraste para definir a ordem de leitura.
             </EmptyState>
           ) : view === "covers" ? (

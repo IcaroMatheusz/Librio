@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { AppSheet } from './AppSheet';
 import { LoadingIndicator } from './Loading';
+import { Wizard } from './Wizard';
 import { VolumeCard } from './VolumeCard';
 import { SegmentControl } from './SegmentControl';
 import { useResponsiveLayout } from './atoms';
@@ -62,6 +63,7 @@ export function VolumeDirectory({ cards, ready, failed, onBack, onCreate, onOpen
       contentContainerStyle={[s.content, { maxWidth: maxContentWidth, paddingHorizontal: contentPadding }]}
       ListEmptyComponent={!ready && !failed ? <LoadingIndicator label="Carregando volumes…" /> :
         <View style={[s.empty, { backgroundColor: colors.surface }]}>
+          <Wizard mood={failed ? 'sad' : query.trim() ? 'confused' : 'winking'} />
           <Text style={[libraryType.section, { color: colors.text }]}>{failed ? 'Volumes indisponíveis' : query.trim() ? 'Nenhum volume encontrado' : 'Sua coleção começa aqui'}</Text>
           <Text style={[libraryType.body, { color: colors.secondary }]}>{failed ? 'Volte à estante e tente novamente.'
             : query.trim() ? 'Tente outro nome para encontrar o volume.' : 'Reúna obras do acervo em um volume e defina a ordem de leitura.'}</Text>
@@ -86,5 +88,5 @@ const s = StyleSheet.create({
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
   card: { marginBottom: 20 },
   center: { alignSelf: 'center' },
-  empty: { padding: 18, borderRadius: 12, gap: 6 },
+  empty: { alignItems: 'center', padding: 18, borderRadius: 12, gap: 6 },
 });

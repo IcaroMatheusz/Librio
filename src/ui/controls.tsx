@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { ChevronDown, LoaderCircle, X, type LucideIcon } from "lucide-react";
 
+import { Wizard, type WizardMood } from "../components/Wizard";
 import { buttonClass, type ButtonVariant, type MenuAnchor } from "./styles";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -360,10 +361,11 @@ export function Menu({ anchor, label, items, onClose }: { anchor: MenuAnchor; la
   );
 }
 
-export function EmptyState({ art, title, children, actions }: { art?: string; title: string; children: ReactNode; actions?: ReactNode }) {
+export function EmptyState({ art, wizard, title, children, actions }: { art?: string; wizard?: WizardMood; title: string; children: ReactNode; actions?: ReactNode }) {
   return (
     <section className="mx-auto flex max-w-md flex-col items-center py-14 text-center">
       {art && <img src={art} alt="" className="mb-5 max-h-44 object-contain" />}
+      {wizard && <Wizard mood={wizard} className="mb-4 w-36" />}
       <h2 className="text-lg font-bold">{title}</h2>
       <p className="mt-2 text-sm leading-relaxed text-pretty text-mute">{children}</p>
       {actions && <div className="mt-5 flex flex-wrap justify-center gap-2">{actions}</div>}

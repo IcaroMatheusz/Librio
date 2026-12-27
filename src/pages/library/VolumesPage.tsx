@@ -35,6 +35,7 @@ export default function VolumesPage() {
       {total === 0 ? (
         shelf.ready && (
           <EmptyState
+            wizard="winking"
             title="Junte capítulos em um volume"
             actions={
               <Button variant="primary" icon={Plus} onClick={() => actions.createCollection("volume")}>
@@ -81,7 +82,7 @@ export default function VolumesPage() {
             />
           </div>
           {cards.length === 0 ? (
-            <EmptyState title="Nenhum volume com esse nome" actions={<Button onClick={() => setQuery("")}>Limpar busca</Button>}>
+            <EmptyState wizard="confused" title="Nenhum volume com esse nome" actions={<Button onClick={() => setQuery("")}>Limpar busca</Button>}>
               Confira a grafia ou busque por outra parte do título.
             </EmptyState>
           ) : view === "covers" ? (

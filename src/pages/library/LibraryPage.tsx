@@ -337,6 +337,7 @@ export default function LibraryPage() {
 
             {tiles.length === 0 ? (
               <EmptyState
+                wizard={narrowed ? "confused" : "winking"}
                 title={narrowed ? "Nada por aqui com estes critérios" : "Suas obras estão nos volumes"}
                 actions={
                   narrowed ? (

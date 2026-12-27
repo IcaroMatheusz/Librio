@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Lucide } from '@react-native-vector-icons/lucide';
 import { Screen, useResponsiveLayout } from '../src/components/atoms';
+import { Wizard } from '../src/components/Wizard';
 import { AppSheet } from '../src/components/AppSheet';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { LibraryButton, LibraryProgress, libraryGradients, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
@@ -70,7 +70,7 @@ function Statistics() {
       </View>
       <Text accessibilityRole="header" style={[libraryType.title, { color: colors.text }]}>Estatísticas de leitura</Text>
       {failed || !data || !summary.duration ? <View style={[s.block, { backgroundColor: colors.surface }]}>
-        <Lucide name="book-open" size={26} color={colors.accent} />
+        <Wizard mood={failed ? 'sad' : data?.length ? 'sleeping' : 'reading'} />
         <Text style={[libraryType.section, { color: colors.text }]}>{failed ? 'Estatísticas indisponíveis' : !data ? 'Carregando…'
           : data.length ? 'Sem leituras no período' : 'Sua próxima leitura começa aqui'}</Text>
         <Text style={[libraryType.body, { color: colors.secondary }]}>{failed ? 'Volte à estante e abra esta tela novamente.' : data?.length

@@ -16,6 +16,7 @@ export function ProtectedRoute() {
     return (
       <main className="flex h-[calc(100dvh-var(--titlebar))] items-center justify-center">
         <EmptyState
+          wizard="sad"
           title="Não foi possível preparar sua conta"
           actions={
             <>
