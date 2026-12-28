@@ -20,6 +20,8 @@ type Props = {
   mode: ReadingMode;
   fade: boolean;
   slide: boolean;
+  /** Folhear, in the paged modes. */
+  flip?: boolean;
   hasPrevious: boolean;
   hasNext: boolean;
   onPage: (page: number, count: number) => void;
@@ -37,7 +39,8 @@ export default function ComicReader(props: Props) {
   if (props.mode !== 'vertical') {
     return (
       <PagedReader count={props.index?.count ?? props.pages.length} initialPage={props.page} command={props.command}
-        manga={props.mode === 'manga'} fade={props.fade} slide={props.slide}
+        manga={props.mode === 'manga'} fade={props.fade} slide={props.slide} flip={props.flip}
+        preview={(page) => props.pages[page - 1]?.uri}
         onPage={props.onPage} onTap={props.onTap} onStep={props.onStep} onError={props.onError}
         renderPage={({ page, resolution, width, height, onReady, onError }) => (
           <PagedComicImage page={page} image={props.pages[page - 1]} index={props.index} sharpen={resolution > 1}

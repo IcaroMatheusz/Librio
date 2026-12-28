@@ -94,3 +94,63 @@ export function ComfortOptions({ settings, update, editions }: Props & { edition
     </>
   );
 }
+
+/** Destaque do balão: brilho lilás em volta do recorte, ou só um contorno com a página borrada. */
+export function BalloonLookOption({ settings, update }: Props) {
+  return (
+    <>
+      <PanelGroup label="Destaque">
+        <Segmented
+          label="Destaque do balão"
+          className="w-full"
+          value={settings.balloonLook}
+          onChange={(value) => update({ balloonLook: value })}
+          options={[
+            { value: "glow", label: "Luz" },
+            { value: "blur", label: "Desfoque" },
+          ]}
+        />
+        <p className="mt-1.5 text-xs leading-snug text-mute">
+          {settings.balloonLook === "glow"
+            ? "Um brilho lilás acompanha o contorno do balão."
+            : "Só uma faixa em volta do balão fica borrada. O resto da página continua nítido."}
+        </p>
+      </PanelGroup>
+      <Switch
+        label="Escurecer em volta"
+        detail="Deixa o resto da página na sombra enquanto o balão aparece."
+        checked={settings.balloonShade}
+        onChange={(value) => update({ balloonShade: value })}
+      />
+    </>
+  );
+}
+
+const progressChoices = [
+  { value: "time", label: "Tempo" },
+  { value: "left", label: "Páginas" },
+  { value: "percent", label: "Porcentagem" },
+] as const;
+
+/** O que o chip do rodapé mostra primeiro. Um clique nele continua trocando a visão. */
+export function ProgressOption({ settings, update, basis }: Props & { basis?: string }) {
+  const value = progressChoices.some((choice) => choice.value === settings.progressView) ? settings.progressView : "time";
+  return (
+    <PanelGroup label="Rodapé mostra">
+      <Segmented
+        label="Rodapé mostra"
+        className="w-full"
+        value={value}
+        onChange={(progressView) => update({ progressView })}
+        options={progressChoices.map((choice) => ({ ...choice }))}
+      />
+      <p className="mt-1.5 text-xs leading-snug text-mute">
+        {value !== "time"
+          ? "Um clique no chip do rodapé troca entre tempo, páginas e porcentagem."
+          : basis === "Ritmo médio"
+            ? "O tempo restante usa um ritmo médio até conhecer o seu."
+            : "O tempo restante é calculado pelo seu ritmo de leitura."}
+      </p>
+    </PanelGroup>
+  );
+}

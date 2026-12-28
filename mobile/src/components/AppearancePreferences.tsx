@@ -1,9 +1,19 @@
 import { Lucide } from '@react-native-vector-icons/lucide';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { libraryMetrics, useLibraryTheme } from '../design/libraryTheme';
+import { pageTurnLabels, pageTurns, type PageTurn } from '../lib/pageNavigation';
+import { SegmentControl } from './SegmentControl';
 
-export function AppearancePreferences({ fade, onFade, slide, onSlide, reduced }: {
-  fade: boolean; onFade: (value: boolean) => void; slide: boolean; onSlide: (value: boolean) => void; reduced: boolean;
+const turnDetails: Record<PageTurn, string> = {
+  none: 'A página nova aparece na hora.',
+  fade: 'A página nova surge aos poucos.',
+  slide: 'As páginas correm para o lado.',
+  flip: 'A página gira presa à lombada, como num livro.',
+};
+
+/** The app theme and the page turn, the same choices the reader settings show. */
+export function AppearancePreferences({ turn, onTurn, reduced }: {
+  turn: PageTurn; onTurn: (value: PageTurn) => void; reduced: boolean;
 }) {
   const { colors, preference, setPreference, persistenceError } = useLibraryTheme();
   return (
@@ -31,24 +41,13 @@ export function AppearancePreferences({ fade, onFade, slide, onSlide, reduced }:
           O tema foi aplicado nesta sessão. Toque novamente na sua escolha para salvar.
         </Text>}
       </View>
-      <View style={[s.setting, { borderTopColor: colors.border }]}>
-        <View style={s.titleBlock}>
-          <Text style={[s.rowLabel, { color: colors.text }]}>Esmaecer ao carregar páginas</Text>
-          <Text style={[s.detail, { color: colors.muted }]}>Transição de opacidade entre páginas.</Text>
-        </View>
-        <Switch accessibilityLabel="Esmaecer ao carregar páginas" value={fade}
-          onValueChange={onFade}
-          trackColor={{ false: colors.controlBorder, true: colors.accent }} thumbColor={fade ? colors.onAccent : colors.secondary} />
+      <View style={[s.field, s.section, { borderTopColor: colors.border }]}>
+        <Text style={[s.label, { color: colors.secondary }]}>Troca de página</Text>
+        <SegmentControl label="Troca de página" stretch value={turn} onChange={onTurn}
+          options={pageTurns.map((value) => ({ value, label: pageTurnLabels[value] }))} />
+        <Text style={[s.detail, { color: colors.muted }]}>{turnDetails[turn]}</Text>
       </View>
-      <View style={[s.setting, { borderTopColor: colors.border }]}>
-        <View style={s.titleBlock}>
-          <Text style={[s.rowLabel, { color: colors.text }]}>Animação de deslizamento</Text>
-          <Text style={[s.detail, { color: colors.muted }]}>Desliza na passagem de página.</Text>
-        </View>
-        <Switch accessibilityLabel="Animação de deslizamento" value={slide} onValueChange={onSlide}
-          trackColor={{ false: colors.controlBorder, true: colors.accent }} thumbColor={slide ? colors.onAccent : colors.secondary} />
-      </View>
-      {reduced && <Text style={[s.detail, { color: colors.muted }]}>Reduzir movimento está ativo no aparelho.</Text>}
+      {reduced && <Text style={[s.detail, { color: colors.muted }]}>Reduzir movimento está ativo no aparelho, então as páginas trocam sem animação.</Text>}
     </>
   );
 }
@@ -62,7 +61,7 @@ const s = StyleSheet.create({
   choice: { flex: 1, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 21, paddingVertical: 6, gap: 6, borderRadius: libraryMetrics.radius.control },
   choiceLabel: { flexShrink: 1, textAlign: 'center', includeFontPadding: false },
   choiceCheck: { position: 'absolute', end: 5, top: 0, bottom: 0, justifyContent: 'center' },
-  setting: { flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16, paddingBottom: 6 },
+  section: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16 },
   rowLabel: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
   pressed: { opacity: 0.75 },
 });

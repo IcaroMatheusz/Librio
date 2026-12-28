@@ -5,6 +5,7 @@ import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withTiming 
 import { scheduleOnRN } from 'react-native-worklets';
 import { libraryType, useLibraryTheme } from '../design/libraryTheme';
 import { useCorrections, type Balloon } from '../lib/balloons';
+import type { balloonLooks } from '../lib/readerLook';
 import type { ChapterDirection } from '../lib/chapterNavigation';
 import { useFeedback } from './AppSheet';
 import { BalloonEditor } from './BalloonEditor';
@@ -20,6 +21,8 @@ type Props = {
   controls: boolean; bars: { top: number; bottom: number }; reducedMotion: boolean;
   /** Shades the rest of the page while a balloon is enlarged. */
   shade: boolean;
+  /** A lilac glow on the outline, or a blurred band of the page around the balloon. */
+  look?: keyof typeof balloonLooks;
   /** Panel by panel: the same guided reading, one panel at a time. */
   panels?: boolean;
   editing: boolean; onEdited: () => void;
@@ -29,7 +32,7 @@ type Props = {
 };
 
 /** Guided reading: covers the page, and each tap enlarges the next balloon before the page turns. */
-export function BalloonLayer({ page, total, manga, scale, work, load, controls, bars, reducedMotion, shade, panels = false, editing, onEdited, isTurning, onStep, onControls }: Props) {
+export function BalloonLayer({ page, total, manga, scale, work, load, controls, bars, reducedMotion, shade, look = 'glow', panels = false, editing, onEdited, isTurning, onStep, onControls }: Props) {
   const { colors } = useLibraryTheme();
   const notify = useFeedback();
   const { corrections, save } = useCorrections(work);
@@ -110,6 +113,7 @@ export function BalloonLayer({ page, total, manga, scale, work, load, controls, 
           {balloon && view.width > 0 && <>
             {shade && <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(180)} style={s.shade} />}
             <GrownBalloon key={`${page}-${at}`} balloon={balloon} aspectRatio={found!.aspectRatio} view={view} scale={scale}
+              look={panels ? undefined : look} accent={colors.accent}
               top={controls ? bars.top : 0} bottom={controls ? bars.bottom : 0} animated={!reducedMotion} />
           </>}
         </View>
@@ -136,8 +140,9 @@ export function BalloonLayer({ page, total, manga, scale, work, load, controls, 
 const inside = (value: number, half: number, from: number, to: number) => Math.min(to - half, Math.max(from + half, value));
 
 /** Grows from its own place on the page without leaving the screen. */
-function GrownBalloon({ balloon, aspectRatio, view, scale, top, bottom, animated }: {
+function GrownBalloon({ balloon, aspectRatio, view, scale, top, bottom, animated, look, accent }: {
   balloon: Balloon; aspectRatio: number; view: { width: number; height: number }; scale: number; top: number; bottom: number; animated: boolean;
+  look?: keyof typeof balloonLooks; accent: string;
 }) {
   const pageWidth = Math.min(view.width, view.height * aspectRatio);
   const pageHeight = pageWidth / aspectRatio;
@@ -159,10 +164,21 @@ function GrownBalloon({ balloon, aspectRatio, view, scale, top, bottom, animated
     const rest = 1 - progress.value;
     return { transform: [{ translateX: (fromX - toX) * rest }, { translateY: (fromY - toY) * rest }, { scale: 1 + (1 / grow - 1) * rest }] };
   });
+  const halo = look === 'blur' ? balloon.halo : undefined;
+  // The band is measured in fractions of the page, like the balloon; here it becomes a share of the balloon itself.
+  const band = halo && {
+    left: `${(halo.x - balloon.x) / balloon.width * 100}%`, top: `${(halo.y - balloon.y) / balloon.height * 100}%`,
+    width: `${halo.width / balloon.width * 100}%`, height: `${halo.height / balloon.height * 100}%`,
+  } as const;
+  // dropShadow follows the transparent cut-out, so the glow hugs the balloon's own outline.
+  const glow = look === 'glow' ? [{ dropShadow: { offsetX: 0, offsetY: 0, standardDeviation: 2, color: accent } },
+    { dropShadow: { offsetX: 0, offsetY: 0, standardDeviation: 12, color: accent + 'B3' } }] : undefined;
   return (
     <Animated.View style={[{ position: 'absolute', left: toX - width * grow / 2, top: toY - height * grow / 2,
       width: width * grow, height: height * grow }, style]}>
-      <Image accessible={false} source={{ uri: balloon.picture }} resizeMode="stretch" fadeDuration={0} onLoad={() => setLoaded(true)} style={StyleSheet.absoluteFill} />
+      {band && <Image accessible={false} source={{ uri: halo.picture }} resizeMode="stretch" fadeDuration={0} style={[s.band, band]} />}
+      <Image accessible={false} source={{ uri: balloon.picture }} resizeMode="stretch" fadeDuration={0} onLoad={() => setLoaded(true)}
+        style={[StyleSheet.absoluteFill, glow && { filter: glow }]} />
     </Animated.View>
   );
 }
@@ -170,6 +186,7 @@ function GrownBalloon({ balloon, aspectRatio, view, scale, top, bottom, animated
 const s = StyleSheet.create({
   layer: { ...StyleSheet.absoluteFill, zIndex: 1, overflow: 'hidden' },
   shade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.5)' },
+  band: { position: 'absolute' },
   message: { position: 'absolute', alignSelf: 'center', maxWidth: 340, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9, marginHorizontal: 20 },
   messageText: { textAlign: 'center' },
 });

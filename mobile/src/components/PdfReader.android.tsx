@@ -53,7 +53,7 @@ function PdfPages({ uri, initialPage, initialProgress, fallback, ...props }: Pdf
   const Page = PdfPage;
   return (
     <PagedReader count={document.count} initialPage={positionInChapter(document.count, initialPage, initialProgress)}
-      command={props.command} manga={props.readingMode === 'manga'} fade={props.fade} slide={props.slide}
+      command={props.command} manga={props.readingMode === 'manga'} fade={props.fade} slide={props.slide} flip={props.flip}
       onPage={props.onPage} onTap={props.onTap} onStep={props.onStep} onError={fallback}
       renderPage={({ page, resolution, onReady, onError }) => (
         <Page accessible={false} style={StyleSheet.absoluteFill}

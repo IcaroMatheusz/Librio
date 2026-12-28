@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
+import type { BalloonLook } from "../readerSettings";
 import type { Balloon } from "./types";
 
 const MARGIN = 14;
@@ -15,6 +16,7 @@ export function BalloonOverlay({
   size,
   clearBars,
   shade,
+  look = "glow",
 }: {
   frame: RefObject<HTMLDivElement | null>;
   stage: RefObject<HTMLDivElement | null>;
@@ -27,20 +29,31 @@ export function BalloonOverlay({
   clearBars: boolean;
   /** Escurece o resto da página para o balão se destacar. */
   shade: boolean;
+  /** Brilho lilás em volta do recorte ou contorno com a página borrada. */
+  look?: BalloonLook;
 }) {
+  const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const haloCanvas = useRef<HTMLCanvasElement>(null);
   const shown = useRef<Balloon>(undefined);
 
   useLayoutEffect(() => {
-    const element = canvas.current;
+    const element = holder.current;
+    const picture = canvas.current;
     const scroller = stage.current;
     const target = scroller?.querySelector<HTMLElement>(`[data-page="${page + 1}"]`);
-    if (!element || !scroller || !target) return;
+    if (!element || !picture || !scroller || !target) return;
 
     if (shown.current !== balloon) {
-      element.width = balloon.picture.width;
-      element.height = balloon.picture.height;
-      element.getContext("2d")!.drawImage(balloon.picture, 0, 0);
+      picture.width = balloon.picture.width;
+      picture.height = balloon.picture.height;
+      picture.getContext("2d")!.drawImage(balloon.picture, 0, 0);
+      const band = haloCanvas.current;
+      if (band && balloon.halo) {
+        band.width = balloon.halo.picture.width;
+        band.height = balloon.halo.picture.height;
+        band.getContext("2d")!.drawImage(balloon.halo.picture, 0, 0);
+      }
     }
 
     // offset* ignora a animação de troca de página, ao contrário da posição na tela.
@@ -84,12 +97,23 @@ export function BalloonOverlay({
       );
     }
     shown.current = balloon;
-  }, [balloon, clearBars, frame, page, scale, size.height, size.width, stage, view]);
+  }, [balloon, clearBars, frame, look, page, scale, size.height, size.width, stage, view]);
 
+  const halo = look === "blur" ? balloon.halo : undefined;
+  // A faixa é medida em frações da página, como o balão; aqui ela vira fração do próprio balão.
+  const haloStyle = halo && {
+    left: `${((halo.x - balloon.x) / balloon.width) * 100}%`,
+    top: `${((halo.y - balloon.y) / balloon.height) * 100}%`,
+    width: `${(halo.width / balloon.width) * 100}%`,
+    height: `${(halo.height / balloon.height) * 100}%`,
+  };
   return (
     <div data-reader-layer aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
       {shade && <div className="balloon-shade absolute inset-0 bg-black/50" />}
-      <canvas ref={canvas} className="absolute drop-shadow-[0_6px_18px_rgb(0_0_0/0.55)]" />
+      <div ref={holder} className="absolute">
+        <canvas ref={haloCanvas} hidden={!halo} className="absolute" style={haloStyle || undefined} />
+        <canvas ref={canvas} className={`absolute inset-0 size-full ${halo ? "" : look === "blur" ? "balloon-lift" : "balloon-glow"}`} />
+      </div>
     </div>
   );
 }

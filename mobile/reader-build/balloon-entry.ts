@@ -103,8 +103,12 @@ async function find({ id, page: address, rtl, boxes, picture, panels }: Request)
     const ordered = boxes ?? readingOrder(page, await detect(page, await session!), rtl);
     const balloons = ordered.map((box) => {
       const balloon = cutOut(page!, box);
-      const cut = { ...balloon, picture: encode(balloon.picture, 'image/webp', 0.92) };
+      const { halo } = balloon;
+      const cut = { ...balloon, picture: encode(balloon.picture, 'image/webp', 0.92),
+        // The band is blurred already, so a lighter copy of it looks the same.
+        halo: halo && { ...halo, picture: encode(halo.picture, 'image/webp', 0.8, 480) } };
       balloon.picture.close();
+      halo?.picture.close();
       return cut;
     });
     post({ type: 'found', id, aspectRatio, balloons });

@@ -5,7 +5,7 @@ import { cutOut } from "./cutout";
 import { detect } from "./detect";
 import { ANALYSIS_WIDTH, findPanels } from "./panels";
 import { readingOrder } from "./readingOrder";
-import type { FindReply, FindRequest } from "./types";
+import type { Balloon, FindReply, FindRequest } from "./types";
 
 env.wasm.wasmPaths = { wasm: new URL(wasmUrl, import.meta.url).href };
 env.wasm.numThreads = 1;
@@ -18,6 +18,7 @@ async function load() {
 }
 
 const reply = (message: FindReply, transfer: Transferable[] = []) => self.postMessage(message, { transfer });
+const pictures = (balloons: Balloon[]) => balloons.flatMap(({ picture, halo }) => (halo ? [picture, halo.picture] : [picture]));
 
 /** Uma cópia pequena basta para achar as calhas entre os quadros. */
 function panelsOf(page: ImageBitmap, rtl: boolean) {
@@ -32,13 +33,13 @@ self.onmessage = async ({ data: { id, page, rtl, boxes, panels } }: MessageEvent
   try {
     if (panels) {
       const found = panelsOf(page, rtl).map((box) => cutOut(page, box, false));
-      reply({ id, balloons: found }, found.map(({ picture }) => picture));
+      reply({ id, balloons: found }, pictures(found));
       return;
     }
     if (!boxes) session ??= load();
     const ordered = boxes ?? readingOrder(page, await detect(page, await session!), rtl);
     const balloons = ordered.map((box) => cutOut(page, box));
-    reply({ id, balloons }, balloons.map(({ picture }) => picture));
+    reply({ id, balloons }, pictures(balloons));
   } catch (error) {
     session = undefined;
     reply({ id, error: String(error) });

@@ -2,8 +2,8 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { router, useLocalSearchParams } from 'expo-router';
 import { LibraryButton, libraryType, themedStyles, useLibraryTheme, type LibraryIcon } from '../../src/design/libraryTheme';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, BackHandler, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -24,11 +24,11 @@ import { adjacentChapters, pageStep, positionInChapter, type ChapterDirection, t
 import { boundPercent, cloudProgressKey, readCheckpoint, recordReading, recordVolumeAccess, type Checkpoint } from '../../src/lib/readingHistory';
 import { IconButton } from '../../src/components/IconButton';
 import { useReaderSettings } from '../../src/components/ReaderSettings';
-import { LoadingIndicator } from '../../src/components/Loading';
+import { OpeningIndicator } from '../../src/components/Loading';
 import { Wizard } from '../../src/components/Wizard';
 import { PageGrid, type LoadPage } from '../../src/components/PageThumb';
 import { SegmentControl } from '../../src/components/SegmentControl';
-import { backdrops, balloonScales, textFamilies, textLeadings, type ReaderLook } from '../../src/lib/readerLook';
+import { backdrops, balloonLooks, balloonScales, textFamilies, textLeadings, type ReaderLook } from '../../src/lib/readerLook';
 import { tapAction, tapLayoutLabels, tapLayouts } from '../../src/lib/tapZones';
 import { nextView, progressLabel, shownView, type ProgressFacts } from '../../src/lib/progressViews';
 import { ChapterEnd, ReturnSpot, TapZonesOverlay } from '../../src/components/ReaderExtras';
@@ -38,7 +38,7 @@ import { canFindBalloons } from '../../src/lib/balloons';
 import { usePdfPages } from '../../src/lib/pdfPages';
 import { PagePicker } from '../../src/components/PagePicker';
 import { ReadingProgress } from '../../src/components/ReadingProgress';
-import type { PageCommand } from '../../src/lib/pageNavigation';
+import { pageTurnLabels, pageTurns, type PageCommand } from '../../src/lib/pageNavigation';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
 import { nativeMedia } from '../../src/lib/nativeMedia';
 import { AppSheet, useFeedback } from '../../src/components/AppSheet';
@@ -63,8 +63,6 @@ const modes: { value: ReadingMode; label: string; icon: LibraryIcon }[] = [
   { value: 'manga', label: 'Mangá', icon: 'undo-2' },
   { value: 'vertical', label: 'Rolagem', icon: 'scroll-text' },
 ];
-const yesNo = [{ value: 'yes', label: 'Sim' }, { value: 'no', label: 'Não' }] as const;
-const toChoice = (value: boolean) => value ? 'yes' : 'no';
 const dimSteps = [{ value: '0', label: 'Nada' }, { value: '0.2', label: '20%' }, { value: '0.4', label: '40%' }, { value: '0.6', label: '60%' }];
 const speedSteps = [{ value: '30', label: 'Lenta' }, { value: '60', label: 'Média' }, { value: '120', label: 'Rápida' }];
 const nearest = (value: number, steps: { value: string }[]) =>
@@ -79,6 +77,39 @@ function Choice<T extends string>({ label, ...props }: { label: string; value: T
     <SegmentControl label={label} stretch {...props} />
   </View>;
 }
+
+/** A titled part of the settings sheet, so a long list reads as a few groups. */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const { colors } = useLibraryTheme();
+  return <View accessibilityRole="summary" accessibilityLabel={title} style={[sheetStyles.section, { borderTopColor: colors.border }]}>
+    <Text accessibilityRole="header" style={[sheetStyles.sectionTitle, { color: colors.muted }]}>{title.toUpperCase()}</Text>
+    {children}
+  </View>;
+}
+
+/** On or off, as a switch beside the words, in place of a Sim and Não pair. */
+function Toggle({ label, detail, value, onChange }: { label: string; detail?: string; value: boolean; onChange: (value: boolean) => void }) {
+  const { colors } = useLibraryTheme();
+  return <View style={sheetStyles.toggle}>
+    <View style={sheetStyles.toggleText}>
+      <Text style={[sheetStyles.toggleLabel, { color: colors.text }]}>{label}</Text>
+      {!!detail && <Text style={[sheetStyles.toggleDetail, { color: colors.muted }]}>{detail}</Text>}
+    </View>
+    <Switch accessibilityLabel={label} value={value} onValueChange={onChange}
+      trackColor={{ false: colors.controlBorder, true: colors.accent }} thumbColor={value ? colors.onAccent : colors.secondary} />
+  </View>;
+}
+
+const sheetStyles = StyleSheet.create({
+  section: { gap: 14, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16 },
+  sectionTitle: { fontSize: 12, lineHeight: 16, fontWeight: '800', letterSpacing: 0.9 },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  toggleText: { flex: 1, gap: 2 },
+  toggleLabel: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  toggleDetail: { fontSize: 13, lineHeight: 18 },
+});
+
+const footerViews = [{ value: 'time', label: 'Tempo' }, { value: 'left', label: 'O que falta' }, { value: 'percent', label: '%' }] as const;
 
 let externalCachePrepared = false;
 function externalSessionFile() {
@@ -161,9 +192,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const [html, setHtml] = useState('');
   const [epubReady, setEpubReady] = useState(false);
   const [rsvpActive, setRsvpActive] = useState(false);
-  const { fade: fadePreference, slide: slidePreference, reducedMotion, open: openPreferences, rsvp, setRsvp, setFade, setSlide, look, setLook } = useReaderSettings();
+  const { fade: fadePreference, slide: slidePreference, flip: flipPreference, turn, setTurn, reducedMotion, open: openPreferences, rsvp, setRsvp, look, setLook } = useReaderSettings();
   const fade = fadePreference && !reducedMotion;
   const slide = slidePreference && !reducedMotion;
+  const flip = flipPreference && !reducedMotion;
   const initialFont = useRef(fontScale).current;
   const [percent, setPercent] = useState(0);
   const [epubStats, setEpubStats] = useState({ words: 0, screens: 1, screen: 1 });
@@ -665,8 +697,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   }
   const backdrop = textMode ? (look.readingTheme === 'app' ? colors.background : readingThemes[look.readingTheme].background) : backdrops[look.backdrop];
   const modePicker = <SegmentControl label="Modo de leitura" stretch value={mode} options={modes} onChange={changeMode} />;
-  const balloonSettings = panelMode ? <Choice label="Escurecer o fundo dos quadros" value={toChoice(look.balloonShade)} options={yesNo}
-    onChange={(value) => setLook({ balloonShade: value === 'yes' })} /> : guided && <View style={{ gap: 4 }}>
+  const balloonSettings = guided && !panelMode && <View style={{ gap: 4 }}>
     <Text style={s.meta}>Tamanho dos balões</Text>
     <View style={s.dockRow}>
     <View style={s.grow}><SegmentControl label="Tamanho dos balões" stretch value={look.balloonSize} options={balloonSizes}
@@ -674,9 +705,19 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     <IconButton icon="list-ordered" label="Corrigir os balões desta página" style={s.correct} color={colors.text}
       onPress={() => { setAdjusting(false); setCorrecting(true); }} />
     </View>
-    <Choice label="Escurecer o fundo" value={toChoice(look.balloonShade)} options={yesNo}
-      onChange={(value) => setLook({ balloonShade: value === 'yes' })} />
   </View>;
+  const balloonSection = panelMode ? <Section title="Quadro a quadro">
+    <Toggle label="Escurecer em volta" detail="O resto da página fica na sombra enquanto o quadro aparece." value={look.balloonShade}
+      onChange={(balloonShade) => setLook({ balloonShade })} />
+  </Section> : guided && <Section title="Balão">
+    <Choice label="Destaque" value={look.balloonLook} onChange={(balloonLook) => setLook({ balloonLook })}
+      options={(Object.keys(balloonLooks) as (keyof typeof balloonLooks)[]).map((value) => ({ value, label: balloonLooks[value] }))} />
+    <Text style={s.meta}>{look.balloonLook === 'glow' ? 'Um brilho lilás acompanha o contorno do balão.'
+      : 'Só uma faixa em volta do balão fica borrada. O resto da página continua nítido.'}</Text>
+    <Toggle label="Escurecer em volta" detail="O resto da página fica na sombra enquanto o balão aparece." value={look.balloonShade}
+      onChange={(balloonShade) => setLook({ balloonShade })} />
+  </Section>;
+  const footerView = look.progressView === 'chapter' ? 'time' : look.progressView;
   const autoScrollButton = scrollable && <LibraryButton label={scrollingOn ? 'Pausar a rolagem' : 'Rolagem automática'}
     icon={scrollingOn ? 'pause' : 'play'} variant="secondary"
     onPress={() => { const playing = !scrollingOn; setAutoScrolling(playing); if (playing) { setAdjusting(false); setControls(false); } }} />;
@@ -695,6 +736,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
             initialPage={displayedPage.current ?? (edge ? undefined : checkpoint.current.page)}
             fade={fade}
             slide={slide}
+            flip={flip}
             readingMode={mode}
             command={command}
             onPage={onPage}
@@ -706,7 +748,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
         {!error && (pages.length > 0 || comicIndex) && (
           <ComicReader pages={pages} index={comicIndex} page={page} pending={requestedPage.current}
             autoScroll={{ playing: scrollingOn, speed: look.scrollSpeed, onStop: () => setAutoScrolling(false) }}
-            mode={needsComicLayout ? 'page' : mode} command={command} fade={fade} slide={slide} hasPrevious={!!chapters.previous} hasNext={!!chapters.next}
+            mode={needsComicLayout ? 'page' : mode} command={command} fade={fade} slide={slide} flip={flip} hasPrevious={!!chapters.previous} hasNext={!!chapters.next}
             onPage={onPage} onTap={tapPage} onStep={go} onChapter={crossChapter}
             onError={() => setError('Não foi possível exibir uma das páginas deste quadrinho.')} />
         )}
@@ -718,7 +760,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           <TapZonesOverlay layout={look.tapLayout} inverted={look.tapInverted} rtl={mode === 'manga'} />
         )}
         {guided && (
-          <BalloonLayer shade={look.balloonShade} panels={panelMode} page={page} total={total} manga={mode === 'manga'} scale={panelMode ? 20 : balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
+          <BalloonLayer shade={look.balloonShade} look={look.balloonLook} panels={panelMode} page={page} total={total} manga={mode === 'manga'} scale={panelMode ? 20 : balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
             load={pdf ? loadPdfPage : loadPage} controls={showControls} bars={bars} reducedMotion={reducedMotion} key={panelMode ? 'panels' : 'balloons'}
             editing={correcting} onEdited={() => setCorrecting(false)}
             isTurning={() => moving.current || requestedPage.current !== null} onControls={setControls}
@@ -754,7 +796,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
                 <Action title="Voltar" quiet onPress={back} />
               </View>
             ) : (
-              <LoadingIndicator label={status} />
+              <OpeningIndicator label={status} title={source?.title} />
             )}
           </View>
         )}
@@ -836,7 +878,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           {short && (textMode ? quickReading : modePicker)}
           {short && autoScrollButton}
           {short && balloonSettings}
-          {textMode ? <>
+          {textMode ? <Section title="Texto">
             <Choice label="Fonte" value={look.family} onChange={(family) => setLook({ family })}
               options={[{ value: 'serif', label: 'Serifada' }, { value: 'sans', label: 'Sem serifa' }]} />
             <Choice label="Entrelinha" value={look.leading} onChange={(leading) => setLook({ leading })}
@@ -863,33 +905,43 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
               setLook({ family: 'serif', leading: 'normal', readingTheme: 'app', readingMargin: 'normal', readingAlign: 'start' });
               resizeText(1 - fontScale);
             }} />
-          </> : <>
-            <Choice label="Troca de página" value={slidePreference ? 'slide' : fadePreference ? 'fade' : 'none'}
-              onChange={(value) => { setSlide(value === 'slide'); setFade(value === 'fade'); }}
-              options={[{ value: 'none', label: 'Direta' }, { value: 'fade', label: 'Suave' }, { value: 'slide', label: 'Deslizar' }]} />
-            <Choice label="Fundo" value={look.backdrop} onChange={(backdrop) => setLook({ backdrop })}
-              options={[{ value: 'ink', label: 'Nanquim' }, { value: 'black', label: 'Preto' }, { value: 'paper', label: 'Papel' }]} />
-            {mode !== 'vertical' && <>
+          </Section> : <>
+            <Section title="Página">
+              <Choice label="Troca de página" value={turn} onChange={(value) => setTurn(value)}
+                options={pageTurns.map((value) => ({ value, label: pageTurnLabels[value] }))} />
+              {reducedMotion && <Text style={s.meta}>Reduzir movimento está ativo no aparelho, então as páginas trocam sem animação.</Text>}
+              <Choice label="Fundo" value={look.backdrop} onChange={(backdrop) => setLook({ backdrop })}
+                options={[{ value: 'ink', label: 'Nanquim' }, { value: 'black', label: 'Preto' }, { value: 'paper', label: 'Papel' }]} />
+              {scrollable && <Choice label="Velocidade da rolagem automática" value={nearest(look.scrollSpeed, speedSteps)} options={speedSteps}
+                onChange={(value) => setLook({ scrollSpeed: Number(value) })} />}
+            </Section>
+            {balloonSection}
+            {mode !== 'vertical' && <Section title="Toques">
               <Choice label="Toques na página" value={look.tapLayout}
                 onChange={(tapLayout) => { setLook({ tapLayout }); zones.show(); }}
                 options={tapLayouts.map((value) => ({ value, label: tapLayoutLabels[value] }))} />
-              <Choice label="Inverter voltar e avançar" value={toChoice(look.tapInverted)} options={yesNo}
-                onChange={(value) => { setLook({ tapInverted: value === 'yes' }); zones.show(); }} />
-            </>}
-            {scrollable && <Choice label="Velocidade da rolagem automática" value={nearest(look.scrollSpeed, speedSteps)} options={speedSteps}
-              onChange={(value) => setLook({ scrollSpeed: Number(value) })} />}
+              <Toggle label="Inverter voltar e avançar" value={look.tapInverted}
+                onChange={(tapInverted) => { setLook({ tapInverted }); zones.show(); }} />
+            </Section>}
           </>}
-          <Choice label="Escurecer a tela" value={nearest(look.dim, dimSteps)} options={dimSteps}
-            onChange={(value) => setLook({ dim: Number(value) })} />
-          <Choice label="Esconder os controles sozinho" value={toChoice(look.autoHide)} options={yesNo}
-            onChange={(value) => setLook({ autoHide: value === 'yes' })} />
-          {(chapters.count > 1 || !!chapters.next) && <Choice label="Avisar antes do próximo capítulo" value={toChoice(look.betweenChapters)}
-            options={yesNo} onChange={(value) => setLook({ betweenChapters: value === 'yes' })} />}
-          <Choice label="Tema" value={appearance} onChange={setPreference}
-            options={[{ value: 'dark', label: 'Escuro' }, { value: 'light', label: 'Claro' }]} />
-          {reducedMotion && !textMode && <Text style={s.meta}>Reduzir movimento está ativo no aparelho, então as páginas trocam sem animação.</Text>}
-          {!!estimate.basis && <Text style={s.meta}>{estimate.basis === 'No seu ritmo' ? 'O tempo restante é calculado pelo seu ritmo de leitura.' : 'O tempo restante usa um ritmo médio até conhecer o seu.'}</Text>}
-          <LibraryButton label="Ocultar controles" icon="maximize" variant="quiet" onPress={() => { setAdjusting(false); setControls(false); }} />
+          <Section title="Tela">
+            <Choice label="Escurecer a tela" value={nearest(look.dim, dimSteps)} options={dimSteps}
+              onChange={(value) => setLook({ dim: Number(value) })} />
+            <Choice label="Tema" value={appearance} onChange={setPreference}
+              options={[{ value: 'dark', label: 'Escuro' }, { value: 'light', label: 'Claro' }]} />
+          </Section>
+          <Section title="Rodapé">
+            <Choice label="Mostrar" value={footerView} onChange={(progressView) => setLook({ progressView })} options={footerViews} />
+            <Text style={s.meta}>{footerView !== 'time' ? 'Um toque no rodapé troca entre o tempo, o que falta e a porcentagem.'
+              : estimate.basis === 'Ritmo médio' ? 'O tempo restante usa um ritmo médio até conhecer o seu.'
+              : 'O tempo restante é calculado pelo seu ritmo de leitura.'}</Text>
+          </Section>
+          <Section title="Comportamento">
+            <Toggle label="Esconder os controles sozinho" value={look.autoHide} onChange={(autoHide) => setLook({ autoHide })} />
+            {(chapters.count > 1 || !!chapters.next) && <Toggle label="Avisar antes do próximo capítulo" value={look.betweenChapters}
+              onChange={(betweenChapters) => setLook({ betweenChapters })} />}
+            <LibraryButton label="Ocultar controles" icon="maximize" variant="quiet" onPress={() => { setAdjusting(false); setControls(false); }} />
+          </Section>
         </AppSheet>
       </View>
     </SafeAreaView>
@@ -900,9 +952,10 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1 },
   canvas: { flex: 1, position: 'relative' },
   web: { flex: 1, backgroundColor: colors.background },
+  // Glass: the bars let the page show through them, as the desktop does.
   header: {
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2,
-    backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+    backgroundColor: colors.surface + 'E0', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
   },
   headerContent: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, alignSelf: 'center', width: '100%', maxWidth: 1240 },
   titleGroup: { flex: 1 },
@@ -910,7 +963,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   meta: { color: colors.secondary, fontSize: 13, lineHeight: 18 },
   dock: {
     position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 2,
-    backgroundColor: colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
+    backgroundColor: colors.surface + 'E6', borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
   },
   dockContent: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12, gap: 8 },
   dockShort: { maxWidth: 1240, flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 6 },

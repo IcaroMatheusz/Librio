@@ -15,6 +15,8 @@ export type PdfReaderProps = {
   initialPage?: number;
   fade: boolean;
   slide: boolean;
+  /** Folhear: the leaving page turns on its spine. Only the paged reader uses it. */
+  flip?: boolean;
   readingMode: ReadingMode;
   command: PageCommand | null;
   onPage: (current: number, total: number) => void;
@@ -27,7 +29,9 @@ export default function PdfReader(props: PdfReaderProps) {
   return <PdfDocument key={`${props.uri}-${props.readingMode}`} {...props} />;
 }
 
-function PdfDocument({ uri, initialProgress, initialPage, readingMode, command, fade, slide, onPage, onTap, onError }: PdfReaderProps) {
+function PdfDocument({ uri, initialProgress, initialPage, readingMode, command, fade, slide: slidePreference, flip, onPage, onTap, onError }: PdfReaderProps) {
+  // This fallback has no leaf to turn, so Folhear slides instead.
+  const slide = slidePreference || !!flip;
   const { colors } = useLibraryTheme();
   const { look } = useReaderSettings();
   const pdf = useRef<PdfRef>(null);

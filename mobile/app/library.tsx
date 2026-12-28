@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Lucide } from '@react-native-vector-icons/lucide';
-import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 import type { Directory, File } from 'expo-file-system';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useResponsiveLayout } from '../src/components/atoms';
 import { BrandLogo } from '../src/components/BrandLogo';
+import { SkeletonBlock } from '../src/components/Loading';
 import { Wizard } from '../src/components/Wizard';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { Masthead } from '../src/components/PageHeader';
@@ -613,10 +614,12 @@ function Library() {
           </View>
         }
         ListEmptyComponent={loading ? (
-          <View style={s.group}>
-            <ActivityIndicator accessibilityLabel="Carregando a estante" color={colors.accent} />
-            <View style={[s.grid, { gap: cardGap }]}>{Array.from({ length: columns }, (_, index) => (
-              <View key={index} style={{ width: cardWidth, aspectRatio: 2 / 3, borderRadius: 8, backgroundColor: colors.inset }} />
+          <View style={s.group} accessible accessibilityRole="progressbar" accessibilityLabel="Carregando a estante">
+            <View style={[s.grid, { gap: cardGap }]}>{Array.from({ length: columns * 2 }, (_, index) => (
+              <View key={index} style={{ width: cardWidth, gap: 8 }}>
+                <SkeletonBlock aspectRatio={2 / 3} delay={(index % columns) * 120} />
+                <SkeletonBlock width="72%" height={11} radius={6} delay={(index % columns) * 120} />
+              </View>
             ))}</View>
           </View>
         ) : <View style={[s.empty, { backgroundColor: colors.surface }]}>
