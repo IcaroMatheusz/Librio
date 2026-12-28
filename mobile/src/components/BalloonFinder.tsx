@@ -14,7 +14,7 @@ const PATIENCE = 60_000;
 
 type Files = { page: string; model: string; wasm: string };
 type Reply = { type: 'found'; id: number; error?: string; aspectRatio?: number; balloons?: Balloon[]; picture?: string };
-type Search = { key: string; page: number; boxes?: readonly Box[] };
+type Search = { key: string; page: number; boxes?: readonly Box[]; panels?: boolean };
 type Portrait = { page: number; resolve: (picture: Picture) => void; reject: (error: Error) => void };
 export type Picture = { uri: string; aspectRatio: number };
 
@@ -35,15 +35,17 @@ async function prepareFiles(): Promise<Files> {
   return { page: page.uri, model, wasm };
 }
 
-const searchKey = (page: number, rtl: boolean, boxes: readonly Box[] | undefined) =>
-  boxes ? `${page}:${JSON.stringify(boxes)}` : `${page}:${rtl ? 'rtl' : 'ltr'}`;
+const searchKey = (page: number, rtl: boolean, boxes: readonly Box[] | undefined, panels = false) =>
+  panels ? `${page}:panels:${rtl ? 'rtl' : 'ltr'}` : boxes ? `${page}:${JSON.stringify(boxes)}` : `${page}:${rtl ? 'rtl' : 'ltr'}`;
 
 /**
  * Looks for the balloons of the wanted pages, one at a time and in that order, inside a hidden WebView.
  * `host` must stay on screen. `of` answers undefined while a page is not ready.
  */
-export function useBalloonFinder({ load, wanted, rtl, corrections }: {
+export function useBalloonFinder({ load, wanted, rtl, corrections, panels = false }: {
   load: LoadPage | undefined; wanted: readonly number[]; rtl: boolean; corrections: Corrections | undefined;
+  /** Panel by panel: looks for the panels instead of the balloons. */
+  panels?: boolean;
 }) {
   const [files, setFiles] = useState<Files>();
   const [ready, setReady] = useState(false);
@@ -99,7 +101,8 @@ export function useBalloonFinder({ load, wanted, rtl, corrections }: {
     try {
       const page = await read(portrait?.page ?? search!.page, new AbortController().signal);
       if (!alive.current) throw new Error('Leitura encerrada');
-      const reply = await ask({ page: page.uri, ...(portrait ? { rtl: false, picture: true } : { rtl: search!.key.endsWith(':rtl'), boxes: search!.boxes }) });
+      const reply = await ask({ page: page.uri, ...(portrait ? { rtl: false, picture: true }
+        : { rtl: search!.key.endsWith(':rtl'), boxes: search!.boxes, panels: search!.panels }) });
       if (reply.error || !reply.aspectRatio) throw new Error(reply.error);
       if (portrait) portrait.resolve({ uri: reply.picture!, aspectRatio: reply.aspectRatio });
       else {
@@ -128,7 +131,8 @@ export function useBalloonFinder({ load, wanted, rtl, corrections }: {
     void next();
   }, [ask]);
 
-  const list = corrections ? wanted.map((page) => ({ page, boxes: corrections[page], key: searchKey(page, rtl, corrections[page]) })) : [];
+  const list = panels ? wanted.map((page) => ({ page, panels: true, key: searchKey(page, rtl, undefined, true) }))
+    : corrections ? wanted.map((page) => ({ page, boxes: corrections[page], key: searchKey(page, rtl, corrections[page]) })) : [];
   const signature = list.map(({ key }) => key).join();
   useLayoutEffect(() => {
     loader.current = load;
@@ -156,7 +160,8 @@ export function useBalloonFinder({ load, wanted, rtl, corrections }: {
 
   return {
     failed,
-    of: (page: number) => corrections && pages.get(searchKey(page, rtl, corrections[page])),
+    of: (page: number) => panels ? pages.get(searchKey(page, rtl, undefined, true))
+      : corrections && pages.get(searchKey(page, rtl, corrections[page])),
     picture,
     host: files && !failed && (
       <View style={s.worker} pointerEvents="none" importantForAccessibility="no-hide-descendants">

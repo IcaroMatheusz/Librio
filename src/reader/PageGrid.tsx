@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 
 import { Dialog } from "../ui/controls";
 import type { PageSource } from "./pageSource";
@@ -26,7 +27,7 @@ export function PageThumb({ source, index, className = "" }: { source: PageSourc
   );
 }
 
-function GridItem({ source, index, current, onPick }: { source: PageSource; index: number; current: boolean; onPick: () => void }) {
+function GridItem({ source, index, current, read, onPick }: { source: PageSource; index: number; current: boolean; read: boolean; onPick: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -50,12 +51,17 @@ function GridItem({ source, index, current, onPick }: { source: PageSource; inde
       type="button"
       onClick={onPick}
       aria-current={current ? "page" : undefined}
-      aria-label={`Ir para a página ${index + 1}`}
-      className={`flex flex-col justify-end gap-1.5 rounded-lg p-1.5 text-xs font-semibold tabular-nums hover:bg-hover ${
+      aria-label={`Ir para a página ${index + 1}${read ? ", já lida" : ""}`}
+      className={`relative flex flex-col justify-end gap-1.5 rounded-lg p-1.5 text-xs font-semibold tabular-nums hover:bg-hover ${
         current ? "bg-tint text-accent-text" : "text-mute"
       }`}
     >
-      {near ? <PageThumb source={source} index={index} /> : <span className="block aspect-2/3" />}
+      {near ? <PageThumb source={source} index={index} className={read ? "opacity-55" : ""} /> : <span className="block aspect-2/3" />}
+      {read && (
+        <span aria-hidden="true" className="absolute top-2.5 right-2.5 grid size-5 place-items-center rounded-full bg-accent text-on-accent shadow">
+          <Check size={12} strokeWidth={3} />
+        </span>
+      )}
       {index + 1}
     </button>
   );
@@ -64,9 +70,12 @@ function GridItem({ source, index, current, onPick }: { source: PageSource; inde
 export function PageGrid({ source, page, onPick, onClose }: { source: PageSource; page: number; onPick: (page: number) => void; onClose: () => void }) {
   return (
     <Dialog wide title={`Páginas (${source.count})`} onClose={onClose}>
+      <p className="mb-3 text-sm text-mute">
+        {page > 0 ? `As páginas antes da ${page + 1} estão marcadas como lidas.` : "Você está no começo da obra."}
+      </p>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2">
         {source.sizes.map((_, index) => (
-          <GridItem key={index} source={source} index={index} current={index === page} onPick={() => onPick(index)} />
+          <GridItem key={index} source={source} index={index} current={index === page} read={index < page} onPick={() => onPick(index)} />
         ))}
       </div>
     </Dialog>

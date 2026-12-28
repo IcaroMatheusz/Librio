@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageOff, LoaderCircle } from "lucide-react";
 
+import type { Box } from "./balloons/types";
 import type { PageSize } from "./imageSize";
 import { pixelWidth } from "./layout";
 import type { PageSource } from "./pageSource";
@@ -11,24 +12,36 @@ interface PageViewProps {
   size: PageSize;
 }
 
-export function PageView({ source, index, size }: PageViewProps) {
+/** Com `crop`, `size` é o tamanho da parte cortada; a página inteira passa por trás, deslocada. */
+export function PageView({ source, index, size, crop }: PageViewProps & { crop?: Box }) {
   const [failed, setFailed] = useState(false);
+  const full = crop ? { width: Math.round(size.width / crop.width), height: Math.round(size.height / crop.height) } : size;
   return (
     <div
       data-page={index + 1}
       style={{ width: size.width, height: size.height }}
-      className="relative shrink-0 bg-white/[0.03]"
+      className={`relative shrink-0 bg-white/[0.03] ${crop ? "overflow-hidden" : ""}`}
     >
-      {failed ? (
-        <p role="alert" className="flex size-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-mute">
-          <ImageOff aria-hidden="true" size={26} />
-          Não foi possível mostrar a página {index + 1}. O arquivo pode estar danificado neste trecho.
-        </p>
-      ) : source.image ? (
-        <ImagePage source={source} index={index} onFail={() => setFailed(true)} />
-      ) : (
-        <CanvasPage source={source} index={index} size={size} onFail={() => setFailed(true)} />
-      )}
+      <div
+        className="absolute"
+        style={{
+          left: crop ? -Math.round(crop.x * full.width) : 0,
+          top: crop ? -Math.round(crop.y * full.height) : 0,
+          width: full.width,
+          height: full.height,
+        }}
+      >
+        {failed ? (
+          <p role="alert" className="flex size-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-mute">
+            <ImageOff aria-hidden="true" size={26} />
+            Não foi possível mostrar a página {index + 1}. O arquivo pode estar danificado neste trecho.
+          </p>
+        ) : source.image ? (
+          <ImagePage source={source} index={index} onFail={() => setFailed(true)} />
+        ) : (
+          <CanvasPage source={source} index={index} size={full} onFail={() => setFailed(true)} />
+        )}
+      </div>
     </div>
   );
 }

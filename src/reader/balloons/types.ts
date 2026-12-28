@@ -19,6 +19,8 @@ export interface FindRequest {
   rtl: boolean;
   /** Balões já corrigidos à mão: só precisam ser recortados. */
   boxes?: Box[];
+  /** Procura os quadros pelas calhas, em vez dos balões. */
+  panels?: boolean;
 }
 
 export type FindReply = { id: number; balloons: Balloon[] } | { id: number; error: string };
