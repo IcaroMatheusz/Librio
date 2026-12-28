@@ -96,3 +96,41 @@ test('temas de leitura têm cores para todos os temas listados e caem no do app'
   assert.equal(normalizeLook({ readingTheme: 'breu', readingAlign: 'justify' }).readingTheme, 'breu');
   assert.equal(normalizeLook({ readingMargin: 'enorme' }).readingMargin, 'normal');
 });
+
+function page(width, height, rects, paper = 255, ink = 40) {
+  const data = new Uint8ClampedArray(width * height * 4).fill(paper);
+  for (const [x0, y0, x1, y1] of rects) {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const k = (y * width + x) * 4;
+        // Quadro com borda e miolo claro, como um céu: a calha não pode ser confundida com ele.
+        const border = x < x0 + 2 || x >= x1 - 2 || y < y0 + 2 || y >= y1 - 2;
+        const value = border ? ink : (x + y) % 9 === 0 ? ink : paper;
+        data[k] = data[k + 1] = data[k + 2] = value;
+      }
+    }
+  }
+  return { width, height, data };
+}
+
+test('quadros são achados pelas calhas e lidos na ordem certa', () => {
+  const { findPanels } = loadSource('../../../src/reader/balloons/panels.ts');
+  const grid = page(400, 600, [[10, 10, 190, 190], [210, 10, 390, 190], [10, 210, 390, 390], [10, 410, 190, 590], [210, 410, 390, 590]]);
+  const ltr = findPanels(grid, false);
+  assert.equal(ltr.length, 5);
+  assert.ok(ltr[0].x < ltr[1].x && ltr[0].y === ltr[1].y);
+  assert.ok(ltr[2].width > 0.9);
+  const rtl = findPanels(grid, true);
+  assert.ok(rtl[0].x > rtl[1].x, 'no mangá o quadro da direita vem primeiro');
+  assert.equal(findPanels(page(400, 600, [[10, 10, 390, 590]]), false).length, 0, 'página inteira é um quadro só');
+  const dark = page(400, 600, [[10, 10, 390, 290], [10, 310, 390, 590]], 0, 230);
+  assert.equal(findPanels(dark, false).length, 2, 'calhas pretas também contam');
+});
+
+test('o corte de bordas tira só a margem vazia', () => {
+  const { contentBox } = loadSource('../../../src/reader/balloons/panels.ts');
+  const box = contentBox(page(400, 600, [[40, 60, 360, 540]]));
+  assert.ok(Math.abs(box.x - 0.09) < 0.02 && Math.abs(box.y - 0.09) < 0.02, JSON.stringify(box));
+  assert.ok(Math.abs(box.width - 0.82) < 0.03, JSON.stringify(box));
+  assert.deepEqual(contentBox(page(400, 600, [[2, 2, 398, 598]])), { x: 0, y: 0, width: 1, height: 1 });
+});

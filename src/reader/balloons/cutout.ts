@@ -4,8 +4,11 @@ const ANALYSIS = 200;
 const TOLERANCE = 46;
 const OUTLINE = 3;
 
-/** Recorta o balão pelo contorno; sem contorno claro, usa um retângulo arredondado. */
-export function cutOut(page: ImageBitmap, box: Box): Balloon {
+/**
+ * Recorta o balão pelo contorno; sem contorno claro, usa um retângulo arredondado.
+ * Um quadro (`shaped` desligado) sai como o retângulo que ele é.
+ */
+export function cutOut(page: ImageBitmap, box: Box, shaped = true): Balloon {
   const margin = 0.006 * page.width;
   const left = Math.max(0, Math.floor(box.x * page.width - margin));
   const top = Math.max(0, Math.floor(box.y * page.height - margin));
@@ -16,6 +19,16 @@ export function cutOut(page: ImageBitmap, box: Box): Balloon {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext("2d")!;
   context.drawImage(page, left, top, width, height, 0, 0, width, height);
+  if (!shaped) {
+    return {
+      box,
+      x: left / page.width,
+      y: top / page.height,
+      width: width / page.width,
+      height: height / page.height,
+      picture: canvas.transferToImageBitmap(),
+    };
+  }
   context.globalCompositeOperation = "destination-in";
   const shape = outline(page, left, top, width, height);
   if (shape) {

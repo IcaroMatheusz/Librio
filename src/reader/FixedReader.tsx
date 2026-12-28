@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Frame,
   Grid2x2,
   Keyboard,
   ListOrdered,
@@ -28,6 +29,7 @@ import { IconButton, Segmented, Switch } from "../ui/controls";
 import { useToast } from "../ui/toastContext";
 import { BalloonEditor } from "./balloons/BalloonEditor";
 import { BalloonOverlay } from "./balloons/BalloonOverlay";
+import type { Box } from "./balloons/types";
 import { useBalloons } from "./balloons/useBalloons";
 import { useCorrections } from "./balloons/useCorrections";
 import { buildSheets, fitsDouble, measureSheet, percentAt, pixelWidth, sheetOf, type ReadingMode } from "./layout";
@@ -45,6 +47,7 @@ import { ShortcutsDialog } from "./ShortcutsDialog";
 import { activatesControl, isTyping } from "./shortcuts";
 import { TapZonesPreview } from "./TapZones";
 import { useAutoScroll } from "./useAutoScroll";
+import { useCrops } from "./useCrops";
 import { useZonePreview } from "./useZonePreview";
 import { useFullscreen } from "./useFullscreen";
 import type { ReaderChrome } from "./useReaderChrome";
@@ -121,7 +124,10 @@ export function FixedReader({
   const scrolling = mode === "scroll";
   const manga = mode === "manga";
   const canGuide = isDesktopApp();
-  const guided = canGuide && settings.balloons && !scrolling;
+  // Quadro a quadro não usa o modelo dos balões, então funciona também no site.
+  const panelMode = settings.panels && !scrolling;
+  const balloonMode = canGuide && settings.balloons && !scrolling && !panelMode;
+  const guided = balloonMode || panelMode;
   const zones = useZonePreview(tapLayout, tapInverted, manga);
   const scrollingOn = autoScroll && scrolling;
   useAutoScroll(() => scroller.current?.element(), settings.scrollSpeed, scrollingOn, () => setAutoScroll(false));
@@ -146,12 +152,22 @@ export function FixedReader({
   );
   const current = sheetOf(sheets, page);
   const sheet = sheets[current];
-  const measured = measureSheet(
-    sheet.map((index) => source.sizes[index]),
-    view,
-    fit,
-    zoom,
+  // O corte de bordas fica de fora dos modos guiados: os balões e quadros são medidos na página inteira.
+  const cropping = settings.crop && !guided && !scrolling;
+  const nearby = useMemo(
+    () => [sheets[current], sheets[current + 1], sheets[current - 1], sheets[current + 2]].flatMap((item) => item ?? []),
+    [current, sheets],
   );
+  const cropOf = useCrops(source, nearby, cropping);
+  const shownSize = useCallback(
+    (index: number) => {
+      const size = source.sizes[index];
+      const box: Box | undefined = cropOf(index);
+      return box ? { width: size.width * box.width, height: size.height * box.height } : size;
+    },
+    [cropOf, source],
+  );
+  const measured = measureSheet(sheet.map(shownSize), view, fit, zoom);
   const lastVisible = scrolling ? (atEnd ? source.count - 1 : page) : sheet[sheet.length - 1];
 
   useEffect(() => onPosition(page, lastVisible), [lastVisible, onPosition, page]);
@@ -159,14 +175,11 @@ export function FixedReader({
   if (origin !== undefined && !scrolling && sheet.includes(origin)) setOrigin(undefined);
 
   // Modo balões: a folha atual primeiro, depois as próximas e a anterior.
-  const balloonPages = useMemo(
-    () => [sheets[current], sheets[current + 1], sheets[current - 1], sheets[current + 2]].flatMap((item) => item ?? []),
-    [current, sheets],
-  );
+  const balloonPages = nearby;
   const { corrections, save: saveBalloons } = useCorrections(work);
   const [editing, setEditing] = useState(false);
   const notify = useToast();
-  const finder = useBalloons(source, balloonPages, manga, corrections, guided);
+  const finder = useBalloons(source, balloonPages, manga, corrections, guided, panelMode);
   const [spot, setSpot] = useState<{ page: number; at: number }>();
   // Na página dupla, a leitura começa assim que a primeira página fica pronta.
   const missing = sheet.findIndex((index) => !finder.of(index));
@@ -189,7 +202,7 @@ export function FixedReader({
       for (const next of [sheets[current + 1], sheets[current - 1], sheets[current + 2]]) {
         if (!next) continue;
         // O tamanho precisa ser o mesmo da folha na tela, ou a página seria desenhada outra vez.
-        const sizes = measureSheet(next.map((index) => source.sizes[index]), view, fit, zoom);
+        const sizes = measureSheet(next.map(shownSize), view, fit, zoom);
         next.forEach((index, position) => {
           if (source.image) void source.image(index).catch(() => {});
           else void source.canvas?.(index, pixelWidth(sizes[position].width), true).catch(() => {});
@@ -197,7 +210,7 @@ export function FixedReader({
       }
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [current, fit, scrolling, sheets, source, view, zoom]);
+  }, [current, fit, scrolling, sheets, shownSize, source, view, zoom]);
 
   const goTo = useCallback(
     (next: number) => {
@@ -295,8 +308,13 @@ export function FixedReader({
 
   const toggleBalloons = useCallback(() => {
     setSpot(undefined);
-    update(guided ? { balloons: false } : { balloons: true, ...(scrolling ? { mode: "page" as const } : {}) });
-  }, [guided, scrolling, update]);
+    update(balloonMode ? { balloons: false } : { balloons: true, panels: false, ...(scrolling ? { mode: "page" as const } : {}) });
+  }, [balloonMode, scrolling, update]);
+
+  const togglePanels = useCallback(() => {
+    setSpot(undefined);
+    update(panelMode ? { panels: false } : { panels: true, balloons: false, ...(scrolling ? { mode: "page" as const } : {}) });
+  }, [panelMode, scrolling, update]);
 
   const editBalloons = useCallback(() => {
     setPanel(null);
@@ -360,7 +378,8 @@ export function FixedReader({
         h: chrome.toggle,
         ...(scrolling ? { a: () => setAutoScroll((value) => !value) } : {}),
         ...(canGuide ? { l: toggleBalloons } : {}),
-        ...(guided ? { c: editBalloons } : {}),
+        q: togglePanels,
+        ...(balloonMode ? { c: editBalloons } : {}),
         ...(shownBalloon ? { Escape: () => setSpot(undefined) } : {}),
         "?": () => setPanel("help"),
       };
@@ -373,7 +392,7 @@ export function FixedReader({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     advance, canGuide, changeZoom, chrome, coverAlone, double, editBalloons, fit, guide, guided, jump, manga, move,
-    scrolling, shownBalloon, source, toggleBalloons, toggleFullscreen, update,
+    balloonMode, scrolling, shownBalloon, source, toggleBalloons, togglePanels, toggleFullscreen, update,
   ]);
 
   // A roda do mouse rola a página ampliada, troca de página no limite e amplia com Ctrl.
@@ -544,11 +563,17 @@ export function FixedReader({
                   transform: pinch.previewScale === 1 ? undefined : `scale(${pinch.previewScale})`,
                 } as React.CSSProperties
               }
-              className={`flex ${manga ? "flex-row-reverse" : ""} ${turn === "none" ? "" : `turn-${turn}`}`}
+              className={`relative flex ${manga ? "flex-row-reverse" : ""} ${turn === "none" ? "" : `turn-${turn}`}`}
             >
               {sheet.map((index, position) => (
-                <PageView key={index} source={source} index={index} size={measured[position]} />
+                <PageView key={index} source={source} index={index} size={measured[position]} crop={cropping ? cropOf(index) : undefined} />
               ))}
+              {settings.spine && sheet.length === 2 && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-1/2 w-12 -translate-x-1/2 bg-[linear-gradient(90deg,transparent,rgb(0_0_0/0.22)_40%,rgb(0_0_0/0.42)_50%,rgb(0_0_0/0.22)_60%,transparent)]"
+                />
+              )}
             </div>
           </div>
         </div>
@@ -563,7 +588,7 @@ export function FixedReader({
           stage={stage}
           page={shownBalloon.index}
           balloon={shownBalloon.balloon}
-          scale={balloonScale}
+          scale={panelMode ? 20 : balloonScale}
           view={view}
           size={measured[sheet.indexOf(shownBalloon.index)]}
           clearBars={panel === "balloons"}
@@ -575,13 +600,23 @@ export function FixedReader({
           role="status"
           className="enter pointer-events-none absolute bottom-20 left-1/2 z-10 -translate-x-1/2 rounded-full bg-raised px-4 py-2 text-[13px] font-semibold text-soft shadow-lg shadow-black/25"
         >
-          {finder.failed ? "Não foi possível procurar os balões" : pending ? "Procurando os balões…" : "Nenhum balão nesta página"}
+          {panelMode
+            ? finder.failed
+              ? "Não foi possível procurar os quadros"
+              : pending
+                ? "Procurando os quadros…"
+                : "Esta página é um quadro só"
+            : finder.failed
+              ? "Não foi possível procurar os balões"
+              : pending
+                ? "Procurando os balões…"
+                : "Nenhum balão nesta página"}
         </p>
       )}
 
       <p aria-live="polite" className="sr-only">
         Página {pageLabel} de {source.count}
-        {shownBalloon && `, balão ${balloonAt + 1} de ${balloonCount}`}
+        {shownBalloon && `, ${panelMode ? "quadro" : "balão"} ${balloonAt + 1} de ${balloonCount}`}
       </p>
 
       <ReaderBars
@@ -594,10 +629,11 @@ export function FixedReader({
         tools={
           <>
             <Segmented label="Modo de leitura" value={mode} options={modes} onChange={(value) => update({ mode: value })} className="mr-1" />
+            <IconButton label="Quadro a quadro" hint="Q" icon={Frame} pressed={panelMode} onClick={togglePanels} className="mr-1" />
             {canGuide && (
-              <span className={`mr-1 inline-flex items-center rounded-lg ${guided ? "bg-tint" : ""}`}>
-                <IconButton label="Modo balões" hint="L" icon={MessageCircle} pressed={guided} onClick={toggleBalloons} />
-                {guided && (
+              <span className={`mr-1 inline-flex items-center rounded-lg ${balloonMode ? "bg-tint" : ""}`}>
+                <IconButton label="Modo balões" hint="L" icon={MessageCircle} pressed={balloonMode} onClick={toggleBalloons} />
+                {balloonMode && (
                   <button
                     type="button"
                     title="Escolher o tamanho dos balões"
@@ -704,9 +740,31 @@ export function FixedReader({
                   options={[
                     { value: "page", label: "Inteira", icon: RectangleVertical },
                     { value: "width", label: "Largura", icon: MoveHorizontal },
+                    { value: "height", label: "Altura" },
+                    { value: "original", label: "Original" },
                   ]}
                 />
+                <p className="mt-1.5 text-xs leading-snug text-mute">
+                  {
+                    {
+                      page: "A página cabe inteira na tela.",
+                      width: "A página ocupa a largura e você rola para baixo.",
+                      height: "A página ocupa a altura; páginas largas rolam para o lado.",
+                      original: "O tamanho do arquivo, sem ampliar nem reduzir.",
+                    }[fit]
+                  }
+                </p>
               </PanelGroup>
+              <Switch
+                label="Cortar bordas"
+                detail={
+                  guided
+                    ? "Fica pausado no modo balões e quadro a quadro."
+                    : "Tira as margens brancas ou pretas da digitalização."
+                }
+                checked={settings.crop}
+                onChange={(value) => update({ crop: value })}
+              />
               <PanelGroup label="Página dupla">
                 <Segmented
                   label="Página dupla"
@@ -723,6 +781,12 @@ export function FixedReader({
                   Automática mostra duas páginas quando cabem sem diminuir a altura. Páginas largas ficam sempre inteiras.
                 </p>
               </PanelGroup>
+              <Switch
+                label="Sombra de lombada"
+                detail="Uma sombra no meio da página dupla, como numa revista aberta."
+                checked={settings.spine}
+                onChange={(value) => update({ spine: value })}
+              />
               <Switch
                 label="Capa sozinha"
                 detail="Desligue se os pares de páginas aparecerem trocados."
@@ -758,6 +822,14 @@ export function FixedReader({
               ]}
             />
           </PanelGroup>
+          {panelMode && (
+            <Switch
+              label="Escurecer o fundo dos quadros"
+              detail="Deixa o resto da página na sombra enquanto o quadro aparece."
+              checked={balloonShade}
+              onChange={(value) => update({ balloonShade: value })}
+            />
+          )}
           <DimOption settings={settings} update={update} />
           <ComfortOptions settings={settings} update={update} editions={inCollection} />
           <button
@@ -770,7 +842,7 @@ export function FixedReader({
           </button>
         </ReaderPanel>
       )}
-      {panel === "balloons" && guided && (
+      {panel === "balloons" && balloonMode && (
         <ReaderPanel label="Tamanho dos balões" chrome={chrome} onClose={closePanel}>
           <PanelGroup label="Tamanho dos balões">
             <Segmented
@@ -801,7 +873,7 @@ export function FixedReader({
           </button>
         </ReaderPanel>
       )}
-      {editing && guided && (
+      {editing && balloonMode && (
         <BalloonEditor
           source={source}
           sheet={sheet}

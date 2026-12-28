@@ -650,15 +650,23 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     : comicIndex ? (number, signal) => comicIndex.getPage(number, signal) : undefined, [comicIndex, pages]);
   const pdf = source?.format === 'pdf';
   const canGuide = canFindBalloons && !!source && !textMode && (!pdf || !!nativeMedia?.exportPdfPage);
-  const guided = canGuide && ready && look.balloons && mode !== 'vertical';
+  const guided = canGuide && ready && (look.balloons || look.panels) && mode !== 'vertical';
+  const panelMode = guided && look.panels;
   const loadPdfPage = usePdfPages(guided && pdf ? source.file.uri : undefined);
   function toggleBalloons() {
-    setLook({ balloons: !guided });
-    if (!guided && mode === 'vertical') changeMode('page');
+    const on = !(guided && !panelMode);
+    setLook({ balloons: on, panels: false });
+    if (on && mode === 'vertical') changeMode('page');
+  }
+  function togglePanels() {
+    const on = !panelMode;
+    setLook({ panels: on, balloons: false });
+    if (on && mode === 'vertical') changeMode('page');
   }
   const backdrop = textMode ? (look.readingTheme === 'app' ? colors.background : readingThemes[look.readingTheme].background) : backdrops[look.backdrop];
   const modePicker = <SegmentControl label="Modo de leitura" stretch value={mode} options={modes} onChange={changeMode} />;
-  const balloonSettings = guided && <View style={{ gap: 4 }}>
+  const balloonSettings = panelMode ? <Choice label="Escurecer o fundo dos quadros" value={toChoice(look.balloonShade)} options={yesNo}
+    onChange={(value) => setLook({ balloonShade: value === 'yes' })} /> : guided && <View style={{ gap: 4 }}>
     <Text style={s.meta}>Tamanho dos balões</Text>
     <View style={s.dockRow}>
     <View style={s.grow}><SegmentControl label="Tamanho dos balões" stretch value={look.balloonSize} options={balloonSizes}
@@ -710,8 +718,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           <TapZonesOverlay layout={look.tapLayout} inverted={look.tapInverted} rtl={mode === 'manga'} />
         )}
         {guided && (
-          <BalloonLayer shade={look.balloonShade} page={page} total={total} manga={mode === 'manga'} scale={balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
-            load={pdf ? loadPdfPage : loadPage} controls={showControls} bars={bars} reducedMotion={reducedMotion}
+          <BalloonLayer shade={look.balloonShade} panels={panelMode} page={page} total={total} manga={mode === 'manga'} scale={panelMode ? 20 : balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
+            load={pdf ? loadPdfPage : loadPage} controls={showControls} bars={bars} reducedMotion={reducedMotion} key={panelMode ? 'panels' : 'balloons'}
             editing={correcting} onEdited={() => setCorrecting(false)}
             isTurning={() => moving.current || requestedPage.current !== null} onControls={setControls}
             onStep={(direction) => { if (direction === 1 && page === total && !chapters.next) setControls(true); else go(direction); }} />
@@ -763,8 +771,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
                 </Text>
               )}
             </View>
-            {canGuide && ready && <IconButton icon="message-circle" label={guided ? 'Desligar o modo balões' : 'Ler balão por balão'} onPress={toggleBalloons}
-              color={guided ? colors.accent : undefined} style={guided && { backgroundColor: colors.accentSoft }} />}
+            {canGuide && ready && <IconButton icon="frame" label={panelMode ? 'Desligar o quadro a quadro' : 'Ler quadro a quadro'} onPress={togglePanels}
+              color={panelMode ? colors.accent : undefined} style={panelMode && { backgroundColor: colors.accentSoft }} />}
+            {canGuide && ready && <IconButton icon="message-circle" label={guided && !panelMode ? 'Desligar o modo balões' : 'Ler balão por balão'} onPress={toggleBalloons}
+              color={guided && !panelMode ? colors.accent : undefined} style={guided && !panelMode && { backgroundColor: colors.accentSoft }} />}
             {loadPage && ready && <IconButton icon="layout-grid" label="Ver todas as páginas" onPress={() => setBrowsing(true)} />}
             <IconButton icon="settings" label={ready ? 'Ajustes da leitura' : 'Preferências de leitura'} onPress={() => ready ? setAdjusting(true) : openPreferences()} />
             </View>

@@ -20,6 +20,8 @@ type Props = {
   controls: boolean; bars: { top: number; bottom: number }; reducedMotion: boolean;
   /** Shades the rest of the page while a balloon is enlarged. */
   shade: boolean;
+  /** Panel by panel: the same guided reading, one panel at a time. */
+  panels?: boolean;
   editing: boolean; onEdited: () => void;
   /** Says whether a page change is still on its way. */
   isTurning: () => boolean;
@@ -27,12 +29,13 @@ type Props = {
 };
 
 /** Guided reading: covers the page, and each tap enlarges the next balloon before the page turns. */
-export function BalloonLayer({ page, total, manga, scale, work, load, controls, bars, reducedMotion, shade, editing, onEdited, isTurning, onStep, onControls }: Props) {
+export function BalloonLayer({ page, total, manga, scale, work, load, controls, bars, reducedMotion, shade, panels = false, editing, onEdited, isTurning, onStep, onControls }: Props) {
   const { colors } = useLibraryTheme();
   const notify = useFeedback();
   const { corrections, save } = useCorrections(work);
   const wanted = useMemo(() => [page, page + 1, page + 2, page - 1].filter((number) => number >= 1 && number <= total), [page, total]);
-  const finder = useBalloonFinder({ load, wanted, rtl: manga, corrections });
+  const finder = useBalloonFinder({ load, wanted, rtl: manga, corrections, panels });
+  const thing = panels ? 'quadro' : 'balão';
   const [view, setView] = useState({ width: 0, height: 0 });
   const [spot, setSpot] = useState<{ page: number; at: number }>();
   const [hint, setHint] = useState(!explained);
@@ -87,18 +90,18 @@ export function BalloonLayer({ page, total, manga, scale, work, load, controls, 
   });
   const gesture = useCompetingGestures(taps, swipes);
 
-  const message = finder.failed ? 'Não foi possível procurar os balões'
-    : pending && spotAt >= 0 ? 'Procurando os balões…'
-      : hint ? 'Toque para ver cada balão. Toque no alto da tela para abrir os controles.' : undefined;
+  const message = finder.failed ? `Não foi possível procurar os ${panels ? 'quadros' : 'balões'}`
+    : pending && spotAt >= 0 ? `Procurando os ${panels ? 'quadros' : 'balões'}…`
+      : hint ? `Toque para ver cada ${thing}. Toque no alto da tela para abrir os controles.` : undefined;
 
   return (
     <View style={s.layer} pointerEvents="box-none">
       {finder.host}
       <GestureDetector gesture={gesture} touchAction="none">
         <View style={StyleSheet.absoluteFill} accessible accessibilityRole="button"
-          accessibilityLabel={`Página ${page} de ${total}${balloon ? `, balão ${at + 1} de ${count}` : ''}`}
-          accessibilityHint="Toque duas vezes para ir ao próximo balão"
-          accessibilityActions={[{ name: 'activate' }, { name: 'previous', label: 'Balão anterior' }, { name: 'controls', label: 'Mostrar controles' }]}
+          accessibilityLabel={`Página ${page} de ${total}${balloon ? `, ${thing} ${at + 1} de ${count}` : ''}`}
+          accessibilityHint={`Toque duas vezes para ir ao próximo ${thing}`}
+          accessibilityActions={[{ name: 'activate' }, { name: 'previous', label: panels ? 'Quadro anterior' : 'Balão anterior' }, { name: 'controls', label: 'Mostrar controles' }]}
           onAccessibilityAction={({ nativeEvent: { actionName } }) => {
             if (actionName === 'controls') onControls(true);
             else guide(actionName === 'previous' ? -1 : 1);
@@ -117,7 +120,7 @@ export function BalloonLayer({ page, total, manga, scale, work, load, controls, 
           <Text style={[libraryType.label, s.messageText, { color: colors.text }]}>{message}</Text>
         </View>
       )}
-      {editing && !finder.failed && (
+      {editing && !panels && !finder.failed && (
         <BalloonEditor page={page} manga={manga} boxes={found?.balloons.map(({ box }) => box)} corrected={corrections?.[page] !== undefined}
           kept={!!work} getPicture={finder.picture}
           onSave={(boxes) => {
