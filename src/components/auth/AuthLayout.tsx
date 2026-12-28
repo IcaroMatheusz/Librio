@@ -4,10 +4,10 @@ import { Link } from "react-router-dom";
 import { BrandLogo } from "../Brand";
 
 /** Capa à esquerda, formulário à direita: duas páginas de um livro aberto. */
-export function AuthLayout({ art, title, intro, children, footer }: { art: string; title: string; intro?: string; children: ReactNode; footer?: ReactNode }) {
+export function AuthLayout({ art, artPosition = "68% center", title, intro, children, footer }: { art: string; artPosition?: string; title: string; intro?: string; children: ReactNode; footer?: ReactNode }) {
   return (
     <main className="grid h-[calc(100dvh-var(--titlebar))] bg-canvas lg:grid-cols-[minmax(0,1.35fr)_minmax(26rem,1fr)]">
-      <img src={art} alt="" className="hidden size-full min-h-0 object-cover object-[68%_center] lg:block" />
+      <img src={art} alt="" style={{ objectPosition: artPosition }} className="hidden size-full min-h-0 object-cover lg:block" />
       <div className="flex min-h-0 overflow-y-auto px-6 py-8 sm:px-12">
         <div className="m-auto w-full max-w-sm">
           {window.librioDesktop ? (

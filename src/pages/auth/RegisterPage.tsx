@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import art from "../../../mobile/assets/cadastro-novo.webp";
+import naruto from "../../../mobile/assets/cadastro-novo.webp";
+import bakuman from "../../assets/site/bakuman.webp";
 import { AuthLayout } from "../../components/auth/AuthLayout";
 import { PasswordField } from "../../components/auth/PasswordField";
 import { useAuth } from "../../contexts/useAuth";
 import { Button, Field, Notice } from "../../ui/controls";
 import { errorText } from "../../ui/toastContext";
 import { loginPath } from "./loginPath";
+
+// Site e desktop têm artes próprias.
+const artwork = window.librioDesktop ? { art: naruto } : { art: bakuman, artPosition: "40% center" };
 
 export default function RegisterPage() {
   const { signUp, initializationError } = useAuth();
@@ -45,14 +49,14 @@ export default function RegisterPage() {
 
   if (awaitingEmail) {
     return (
-      <AuthLayout art={art} title="Confirme seu e-mail" footer={footer}>
+      <AuthLayout {...artwork} title="Confirme seu e-mail" footer={footer}>
         <Notice tone="success">Sua conta foi criada. Abra o link que enviamos para {email.trim()} e depois entre com sua senha.</Notice>
       </AuthLayout>
     );
   }
 
   return (
-    <AuthLayout art={art} title="Crie sua conta" intro="Sua estante e a página em que você parou, no computador e no celular." footer={footer}>
+    <AuthLayout {...artwork} title="Crie sua conta" intro="Sua estante e a página em que você parou, no computador e no celular." footer={footer}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <Field label="Nome de usuário" autoComplete="nickname" minLength={3} maxLength={40} required value={username} onChange={(event) => setUsername(event.target.value)} />
         <Field label="E-mail" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
