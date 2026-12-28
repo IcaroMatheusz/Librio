@@ -6,7 +6,6 @@ import { AccountForm, FormField } from '../src/components/AccountForm';
 import { LoadingIndicator } from '../src/components/Loading';
 import { LibraryButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { AuthNotice } from '../src/components/AuthNotice';
-import { wallpapers } from '../src/config/wallpapers';
 import { authFeedback, type AuthFeedback } from '../src/lib/authFeedback';
 import { requireSupabase } from '../src/lib/supabase';
 
@@ -92,7 +91,7 @@ export default function ResetPassword() {
     }
   }
 
-  return <AccountForm artwork={wallpapers.recovery} title="Redefinir senha">
+  return <AccountForm wallpaper="recovery" title="Redefinir senha">
     <AuthNotice feedback={feedback} />
     {status === 'checking' && <LoadingIndicator label="Validando o link de recuperação…" />}
     {status === 'ready' && <>

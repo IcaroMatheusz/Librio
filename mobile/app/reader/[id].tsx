@@ -1,14 +1,13 @@
-import { Lucide } from '@react-native-vector-icons/lucide';
 import { Directory, File, Paths } from 'expo-file-system';
 import { router, useLocalSearchParams } from 'expo-router';
-import { libraryInk, themedStyles, useLibraryTheme } from '../../src/design/libraryTheme';
+import { LibraryButton, libraryType, themedStyles, useLibraryTheme, type LibraryIcon } from '../../src/design/libraryTheme';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { Action, useResponsiveLayout } from '../../src/components/atoms';
+import { Action } from '../../src/components/atoms';
 import ComicReader from '../../src/components/ComicReader';
 import PdfReader, { type ReadingMode } from '../../src/components/PdfReader';
 import RarExtractor from '../../src/components/RarExtractor';
@@ -26,12 +25,15 @@ import { IconButton } from '../../src/components/IconButton';
 import { useReaderSettings } from '../../src/components/ReaderSettings';
 import { LoadingIndicator } from '../../src/components/Loading';
 import { Wizard } from '../../src/components/Wizard';
+import { PageGrid, type LoadPage } from '../../src/components/PageThumb';
+import { SegmentControl } from '../../src/components/SegmentControl';
+import { backdrops, textFamilies, textLeadings } from '../../src/lib/readerLook';
 import { PagePicker } from '../../src/components/PagePicker';
 import { ReadingProgress } from '../../src/components/ReadingProgress';
 import type { PageCommand } from '../../src/lib/pageNavigation';
 import type { RsvpSettings } from '../../src/lib/rsvpSettings';
 import { nativeMedia } from '../../src/lib/nativeMedia';
-import { useFeedback } from '../../src/components/AppSheet';
+import { AppSheet, useFeedback } from '../../src/components/AppSheet';
 import { contextChapters } from '../../src/lib/readerContext';
 import { validReadingContext, workId } from '../../src/lib/organization';
 import { useReadingActivity } from '../../src/lib/useReadingActivity';
@@ -48,11 +50,19 @@ type ReadingControls = {
   controls: boolean;
   setControls: (value: boolean | ((current: boolean) => boolean)) => void;
 };
-const modes: { value: ReadingMode; label: string }[] = [
-  { value: 'page', label: 'Páginas' },
-  { value: 'manga', label: 'Mangá' },
-  { value: 'vertical', label: 'Rolagem' },
+const modes: { value: ReadingMode; label: string; icon: LibraryIcon }[] = [
+  { value: 'page', label: 'Páginas', icon: 'book-open' },
+  { value: 'manga', label: 'Mangá', icon: 'undo-2' },
+  { value: 'vertical', label: 'Rolagem', icon: 'scroll-text' },
 ];
+function Choice<T extends string>({ label, ...props }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+  const { colors } = useLibraryTheme();
+  return <View style={{ gap: 6 }}>
+    <Text style={[libraryType.label, { color: colors.secondary }]}>{label}</Text>
+    <SegmentControl label={label} stretch {...props} />
+  </View>;
+}
+
 let externalCachePrepared = false;
 function externalSessionFile() {
   const folder = new Directory(Paths.cache, 'librio-external');
@@ -114,8 +124,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     const candidate = { kind: context, id: contextId };
     return validReadingContext(candidate) ? candidate : undefined;
   }, [context, contextId]);
-  const { height: windowHeight, isTablet } = useResponsiveLayout();
-  const { mode: appearance, colors } = useLibraryTheme();
+  const short = useWindowDimensions().height < 460;
+  const [browsing, setBrowsing] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const { mode: appearance, colors, setPreference } = useLibraryTheme();
   const [source, setSource] = useState<Source | null>(null);
   const [recover, setRecover] = useState<LocalBook | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
@@ -130,7 +142,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const [html, setHtml] = useState('');
   const [epubReady, setEpubReady] = useState(false);
   const [rsvpActive, setRsvpActive] = useState(false);
-  const { fade: fadePreference, slide: slidePreference, reducedMotion, open: openPreferences, rsvp, setRsvp } = useReaderSettings();
+  const { fade: fadePreference, slide: slidePreference, reducedMotion, open: openPreferences, rsvp, setRsvp, setFade, setSlide, look, setLook } = useReaderSettings();
   const fade = fadePreference && !reducedMotion;
   const slide = slidePreference && !reducedMotion;
   const initialFont = useRef(fontScale).current;
@@ -567,10 +579,22 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     return () => subscription.remove();
   }, []);
 
+  useEffect(() => {
+    if (epubReady) epub.current?.injectJavaScript(`window.LibrioTextStyle?.(${JSON.stringify(textFamilies[look.family])},${textLeadings[look.leading]});true;`);
+  }, [epubReady, look.family, look.leading]);
+
+  // Thumbnails come from the comic's own pages. A PDF has no page files to show.
+  const loadPage = useMemo<LoadPage | undefined>(() => pages.length ? async (number) => pages[number - 1]
+    : comicIndex ? (number, signal) => comicIndex.getPage(number, signal) : undefined, [comicIndex, pages]);
+  const backdrop = textMode ? colors.background : backdrops[look.backdrop];
+  const modePicker = <SegmentControl label="Modo de leitura" stretch value={mode} options={modes} onChange={changeMode} />;
+  const quickReading = epubStats.words > 0 && <LibraryButton label="Leitura rápida" icon="zap" variant="secondary"
+    onPress={() => { setAdjusting(false); epub.current?.injectJavaScript('window.LibrioRsvpOpen?.();true;'); }} />;
+
   return (
-    <SafeAreaView style={s.screen} edges={['top', 'right', 'bottom', 'left']} onTouchStart={activity.interact}>
+    <SafeAreaView style={[s.screen, { backgroundColor: ready && showControls ? colors.surface : ready ? backdrop : colors.background }]} edges={['top', 'right', 'bottom', 'left']} onTouchStart={activity.interact}>
       <StatusBar style={appearance === 'dark' ? 'light' : 'dark'} hidden={immersive} />
-      <View style={s.canvas}>
+      <View style={[s.canvas, { backgroundColor: backdrop }]}>
         {!error && source?.format === 'pdf' && (
           <PdfReader
             uri={source.file.uri}
@@ -634,120 +658,106 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
             <View style={s.headerContent}>
             <IconButton icon="arrow-left" label="Voltar à estante" onPress={back} />
             <View style={s.titleGroup}>
-              <Text style={s.title} numberOfLines={2}>{source?.title ?? recover?.name ?? 'Leitor'}</Text>
+              <Text accessibilityRole="header" style={s.title} numberOfLines={1}>{source?.title ?? recover?.name ?? 'Leitor'}</Text>
               {source && (
                 <Text numberOfLines={1} style={s.meta}>
                   {source.format.toUpperCase()} · {chapters.count > 1 ? `Capítulo ${chapters.index + 1} de ${chapters.count}` : source.onDevice ? 'No aparelho' : 'Nuvem'}
                 </Text>
               )}
             </View>
-            <IconButton icon="settings-2" label="Preferências de leitura" onPress={openPreferences} />
-            {ready && <IconButton icon="maximize" label="Ocultar controles" onPress={() => setControls(false)} />}
+            {loadPage && ready && <IconButton icon="layout-grid" label="Ver todas as páginas" onPress={() => setBrowsing(true)} />}
+            <IconButton icon="settings" label={ready ? 'Ajustes da leitura' : 'Preferências de leitura'} onPress={() => ready ? setAdjusting(true) : openPreferences()} />
             </View>
           </Animated.View>
         )}
         {ready && showControls && (
-          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)}
-            style={[s.dock, isTablet && s.wideDock, windowHeight < 460 && s.shortDock]}>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.dockContent}>
-            <ReadingProgress page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total}
-              screen={textMode} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage} />
-            {needsComicLayout && <Text style={s.meta} accessibilityLiveRegion="polite">Preparando a rolagem…</Text>}
-            <View style={s.stats}>
-              <View style={s.stat}>
-                <Lucide name="book-open" color={colors.accent} size={15} accessible={false} />
-                <Text style={s.statsPercent}>{displayPercent}% lido</Text>
-              </View>
-              <View style={s.stat}>
-                <Lucide name="clock-3" color={colors.accent} size={15} accessible={false} />
-                <View>
-                  <Text style={s.statsTime}>{estimate.time}</Text>
-                  {!!estimate.basis && <Text style={s.estimateBasis}>{estimate.basis}</Text>}
-                </View>
-              </View>
-            </View>
-            <View style={s.dockRow}>
-              {textMode ? (
-                <>
-                  <IconButton icon="minus" label="Diminuir fonte" onPress={() => resizeText(-0.1)} disabled={fontScale <= 0.85} />
-                  <PagePicker page={epubStats.screen} total={epubStats.screens} screen onSelect={jumpToPage} />
-                  <IconButton icon="plus" label="Aumentar fonte" onPress={() => resizeText(0.1)} disabled={fontScale >= 1.6} />
-                </>
-              ) : (
-                <>
-                  <IconButton label={chapterBefore && canGoBack ? 'Capítulo anterior' : 'Página anterior'}
-                    icon={chapterBefore && canGoBack ? 'list-start' : mode === 'manga' ? 'chevron-right' : 'chevron-left'}
-                    onPress={() => go(-1)} disabled={!canGoBack} />
-                  <PagePicker page={page} total={total} onSelect={jumpToPage} />
-                  <IconButton label={chapterAfter && canGoNext ? 'Próximo capítulo' : 'Próxima página'}
-                    icon={chapterAfter && canGoNext ? 'list-end' : mode === 'manga' ? 'chevron-left' : 'chevron-right'}
-                    onPress={() => go(1)} disabled={!canGoNext} />
-                </>
-              )}
-            </View>
-            {textMode && epubStats.words > 0 && (
-              <Action quiet title="Leitura rápida (RSVP)" onPress={() => epub.current?.injectJavaScript('window.LibrioRsvpOpen?.();true;')} />
-            )}
+          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)} style={s.dock}>
+            <View style={[s.dockContent, short && s.dockShort]}>
             {textMode && (chapterBefore || chapterAfter) && (
               <View style={s.chapterActions}>
-                {chapterBefore && <Action title="Capítulo anterior" quiet onPress={() => crossChapter(-1)} />}
-                {chapterAfter && <Action title="Próximo capítulo" onPress={() => crossChapter(1)} />}
+                {chapterBefore && <Action style={s.grow} title="Capítulo anterior" quiet onPress={() => crossChapter(-1)} />}
+                {chapterAfter && <Action style={s.grow} title="Próximo capítulo" onPress={() => crossChapter(1)} />}
               </View>
             )}
-            {!textMode && (
-              <View style={s.modes}>
-                {modes.map(({ value, label }) => (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: mode === value }}
-                    onPress={() => changeMode(value)}
-                    style={[s.mode, mode === value && s.modeSelected]}
-                  >
-                    <Text style={[s.modeLabel, mode === value && s.modeLabelSelected]}>{label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-            </ScrollView>
+            {needsComicLayout && <Text style={s.meta} accessibilityLiveRegion="polite">Preparando a rolagem…</Text>}
+            <View style={short && s.grow}>
+            <ReadingProgress page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total}
+              screen={textMode} reversed={!textMode && mode === 'manga'} load={loadPage} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage} />
+            </View>
+            {/* In manga the next page is on the left, so the buttons trade places with it. */}
+            <View style={[s.dockRow, short && s.dockRowShort, !textMode && mode === 'manga' && s.dockRowManga]}>
+              {textMode ? (
+                <IconButton icon="a-arrow-down" size={24} style={s.step} label="Diminuir fonte" onPress={() => resizeText(-0.1)} disabled={fontScale <= 0.85} />
+              ) : (
+                <IconButton label={chapterBefore && canGoBack ? 'Capítulo anterior' : 'Página anterior'} size={26} style={s.step} color={colors.text}
+                  icon={chapterBefore && canGoBack ? 'list-start' : mode === 'manga' ? 'chevron-right' : 'chevron-left'}
+                  onPress={() => go(-1)} disabled={!canGoBack} />
+              )}
+              <PagePicker page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total} screen={textMode} onSelect={jumpToPage}
+                detail={displayPercent + '% lido · ' + estimate.time} />
+              {textMode ? (
+                <IconButton icon="a-arrow-up" size={24} style={s.step} label="Aumentar fonte" onPress={() => resizeText(0.1)} disabled={fontScale >= 1.6} />
+              ) : (
+                <IconButton label={chapterAfter && canGoNext ? 'Próximo capítulo' : 'Próxima página'} size={26} style={s.step} color={colors.text}
+                  icon={chapterAfter && canGoNext ? 'list-end' : mode === 'manga' ? 'chevron-left' : 'chevron-right'}
+                  onPress={() => go(1)} disabled={!canGoNext} />
+              )}
+            </View>
+            {!short && (textMode ? quickReading : modePicker)}
+            </View>
           </Animated.View>
         )}
+        {loadPage && <PageGrid page={page} total={total} visible={browsing && ready} load={loadPage} onClose={() => setBrowsing(false)}
+          onPick={(next) => { setBrowsing(false); jumpToPage(next); }} />}
+        <AppSheet title="Ajustes da leitura" visible={adjusting && ready} onClose={() => setAdjusting(false)}>
+          {short && (textMode ? quickReading : modePicker)}
+          {textMode ? <>
+            <Choice label="Fonte" value={look.family} onChange={(family) => setLook({ family })}
+              options={[{ value: 'serif', label: 'Serifada' }, { value: 'sans', label: 'Sem serifa' }]} />
+            <Choice label="Entrelinha" value={look.leading} onChange={(leading) => setLook({ leading })}
+              options={[{ value: 'compact', label: 'Compacta' }, { value: 'normal', label: 'Normal' }, { value: 'wide', label: 'Ampla' }]} />
+          </> : <>
+            <Choice label="Troca de página" value={slidePreference ? 'slide' : fadePreference ? 'fade' : 'none'}
+              onChange={(value) => { setSlide(value === 'slide'); setFade(value === 'fade'); }}
+              options={[{ value: 'none', label: 'Direta' }, { value: 'fade', label: 'Suave' }, { value: 'slide', label: 'Deslizar' }]} />
+            <Choice label="Fundo" value={look.backdrop} onChange={(backdrop) => setLook({ backdrop })}
+              options={[{ value: 'ink', label: 'Nanquim' }, { value: 'black', label: 'Preto' }, { value: 'paper', label: 'Papel' }]} />
+          </>}
+          <Choice label="Tema" value={appearance} onChange={setPreference}
+            options={[{ value: 'dark', label: 'Escuro' }, { value: 'light', label: 'Claro' }]} />
+          {reducedMotion && !textMode && <Text style={s.meta}>Reduzir movimento está ativo no aparelho, então as páginas trocam sem animação.</Text>}
+          {!!estimate.basis && <Text style={s.meta}>{estimate.basis === 'No seu ritmo' ? 'O tempo restante é calculado pelo seu ritmo de leitura.' : 'O tempo restante usa um ritmo médio até conhecer o seu.'}</Text>}
+          <LibraryButton label="Ocultar controles" icon="maximize" variant="quiet" onPress={() => { setAdjusting(false); setControls(false); }} />
+        </AppSheet>
       </View>
     </SafeAreaView>
   );
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  canvas: { flex: 1, position: 'relative', backgroundColor: libraryInk.canvas },
+  screen: { flex: 1 },
+  canvas: { flex: 1, position: 'relative' },
   web: { flex: 1, backgroundColor: colors.background },
   header: {
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2,
-    backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
+    backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
   },
-  headerContent: { flexDirection: 'row', alignItems: 'center', gap: 7, padding: 10, alignSelf: 'center', width: '100%', maxWidth: 1240 },
+  headerContent: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, alignSelf: 'center', width: '100%', maxWidth: 1240 },
   titleGroup: { flex: 1 },
-  title: { color: colors.text, fontSize: 17, fontWeight: '800' },
-  meta: { color: colors.muted, fontSize: 12, marginTop: 3 },
+  title: { color: colors.text, fontSize: 16, lineHeight: 20, fontWeight: '800', letterSpacing: -0.2 },
+  meta: { color: colors.secondary, fontSize: 13, lineHeight: 18 },
   dock: {
-    position: 'absolute', bottom: 8, zIndex: 2, width: '94%', maxWidth: 460, alignSelf: 'center',
-    maxHeight: '72%', overflow: 'hidden', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.raised,
+    position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 2,
+    backgroundColor: colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
   },
-  wideDock: { maxWidth: 520 },
-  shortDock: { maxHeight: '56%' },
-  dockContent: { padding: 10, gap: 8 },
-  stats: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-  statsPercent: { color: colors.accent, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  statsTime: { color: colors.secondary, fontSize: 13, fontWeight: '700' },
-  estimateBasis: { color: colors.muted, fontSize: 10, marginTop: 2 },
-  chapterActions: { flexDirection: 'row', justifyContent: 'space-around', gap: 8, flexWrap: 'wrap' },
-  dockRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  modes: { flexDirection: 'row', gap: 3, backgroundColor: colors.surface, borderRadius: 12, padding: 3 },
-  mode: { flex: 1, minHeight: 44, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
-  modeSelected: { backgroundColor: colors.accentSoft },
-  modeLabel: { color: colors.muted, fontSize: 13, fontWeight: '700' },
-  modeLabelSelected: { color: colors.accent },
+  dockContent: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12, gap: 8 },
+  dockShort: { maxWidth: 1240, flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 6 },
+  dockRowShort: { width: 320 },
+  dockRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  step: { width: 56, backgroundColor: colors.inset, borderRadius: 16 },
+  dockRowManga: { flexDirection: 'row-reverse' },
+  chapterActions: { flexDirection: 'row', gap: 8, paddingTop: 10, paddingHorizontal: 8 },
+  grow: { flex: 1 },
   messageLayer: { ...StyleSheet.absoluteFill, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 24 },
   message: { gap: 12, width: '100%', maxWidth: 420, alignItems: 'center', paddingVertical: 18 },
   messageTitle: { color: colors.text, fontSize: 25, fontWeight: '800', textAlign: 'center' },

@@ -3,11 +3,13 @@ import { FlatList, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { BookIcon, Screen, useResponsiveLayout } from '../src/components/atoms';
 import { AppSheet, useFeedback } from '../src/components/AppSheet';
+import { MainMenu } from '../src/components/MainMenu';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { CollectionForm, EditorialImage, WorkEditor, type CollectionSection } from '../src/components/EditorialForms';
 import { EditorialBanner } from '../src/components/EditorialBanner';
 import { VolumeDirectory } from '../src/components/VolumeDirectory';
-import { LibraryButton, LibraryIconButton, LibraryProgress, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { LibraryButton, LibraryIconButton, LibraryProgress, libraryInk, libraryType, useLibraryTheme, type LibraryIcon } from '../src/design/libraryTheme';
+import { Lucide } from '@react-native-vector-icons/lucide';
 import { deleteCloudVolume, readVolumeCatalog, refreshVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
 import { editionLookup, loadEditorialShelf, readingTarget, type EditorialEntry } from '../src/lib/editorialShelf';
 import { getBookCoverUrl } from '../src/lib/library';
@@ -184,11 +186,10 @@ function Details() {
       <EditorialBanner uri={editorial.banner || heroCover} frame={editorial.banner ? editorial.bannerFrame : undefined} blur={!editorial.banner} wide={isTablet}>
         <EditorialImage uri={heroCover} size={isTablet ? 'hero-wide' : 'hero'} />
         <View style={s.fill}>
-          {group && <Text style={[libraryType.caption, { color: libraryInk.yellow }]}>{group.kind === 'series' ? 'Série' : 'Volume'}</Text>}
           <Text accessibilityRole="header" style={[libraryType.title, s.heroTitle, isTablet && s.heroTitleWide]}>{editorial.title}</Text>
           {!!editorial.author && <Text style={[libraryType.body, { color: libraryInk.white }]}>{editorial.author}</Text>}
           <Text style={[libraryType.caption, { color: libraryInk.softOnHero }]}>{group
-            ? `${members.length} ${group.kind === 'series' ? 'edições no acervo' : 'capítulos'}`
+            ? group.kind === 'series' ? `Série com ${members.length} edições no acervo` : `Volume com ${members.length} capítulos`
             : [work?.format.toUpperCase(), work?.offline ? 'Disponível offline' : work?.book ? 'Na nuvem' : 'Arquivo indisponível',
               work?.format !== 'epub' && work?.checkpoint.pageCount && work.checkpoint.pageCount + ' páginas',
               work?.category].filter(Boolean).join(' · ')}</Text>
@@ -198,12 +199,21 @@ function Details() {
         </View>
       </EditorialBanner>
       <View style={s.actions}>
-        {primary && <LibraryButton label={primary.checkpoint.percent > 0 && primary.checkpoint.percent < 100 ? 'Continuar leitura' : 'Ler'} icon="book-open" onPress={() => read(primary)} />}
+        {primary && <LibraryButton label={primary.checkpoint.percent > 0 && primary.checkpoint.percent < 100 ? 'Continuar leitura' : 'Ler'} icon="book-open" variant="read" onPress={() => read(primary)} />}
         {progress !== undefined && <View style={s.progress}>
           <Text style={[libraryType.caption, { color: colors.secondary }]}>{progress}% lido</Text>
           <LibraryProgress value={progress} label="Progresso de leitura" />
         </View>}
       </View>
+      {work && <View style={[s.panel, { backgroundColor: colors.surface }]}>
+        {(collectionsFor ?? []).map((collection) => <ActionRow key={collection.id} icon={collection.kind === 'series' ? 'library-big' : 'layers'}
+          label={collection.title} detail={collection.kind === 'series' ? 'Série desta obra' : 'Volume desta obra'} onPress={() => openGroup(collection)} />)}
+        <ActionRow icon="plus" label="Colocar em um volume ou série" onPress={() => setMenu(true)} />
+        <ActionRow icon="pencil" label="Editar informações" onPress={() => setEdit(work.editorial)} />
+        <ActionRow icon={work.offline ? 'smartphone' : 'download'} label={work.offline ? 'Gerenciar cópias' : 'Guardar para ler offline'}
+          detail={work.offline ? 'Disponível neste aparelho' : 'Hoje esta obra precisa de internet'}
+          onPress={() => router.navigate({ pathname: '/library', params: { offline, manage: work.key } })} />
+      </View>}
       {!!editorial.description && <View style={s.synopsis}>
         <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Sobre</Text>
         <Text numberOfLines={expanded ? undefined : 3} style={[libraryType.body, { color: colors.secondary }]}>{editorial.description}</Text>
@@ -220,9 +230,9 @@ function Details() {
   const numberColumns = grid ? columns : 1;
   const rowWidth = (contentWidth - cardGap * (numberColumns - 1)) / numberColumns;
   return <Screen>
-    {kind === 'volumes' ? <VolumeDirectory cards={directoryCards} ready={!!data} failed={failed} onBack={back}
+    {kind === 'volumes' ? <MainMenu current="volumes" guest={guest}><VolumeDirectory cards={directoryCards} ready={!!data} failed={failed}
       onCreate={() => newGroup('volume')} onOpen={openGroup} onMenu={setSelectedMenu}
-      onCloud={account ? () => router.push('/volumes') : undefined} /> :
+      onCloud={account ? () => router.push('/volumes') : undefined} /></MainMenu> :
     <FlatList key={numberColumns} numColumns={numberColumns} ListHeaderComponent={top}
       columnWrapperStyle={numberColumns > 1 ? { gap: cardGap } : undefined}
       contentContainerStyle={[s.page, { paddingHorizontal: contentPadding, maxWidth: maxContentWidth }]}
@@ -279,7 +289,22 @@ function Details() {
   </Screen>;
 }
 
+function ActionRow({ icon, label, detail, onPress }: { icon: LibraryIcon; label: string; detail?: string; onPress: () => void }) {
+  const { colors } = useLibraryTheme();
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={detail} onPress={onPress}
+    android_ripple={{ color: colors.border }} style={({ pressed }) => [s.actionRow, pressed && { opacity: 0.75 }]}>
+    <Lucide name={icon} size={20} color={colors.accent} accessible={false} />
+    <View style={s.fill}>
+      <Text numberOfLines={2} style={[libraryType.label, { color: colors.text }]}>{label}</Text>
+      {!!detail && <Text style={[libraryType.caption, { color: colors.secondary }]}>{detail}</Text>}
+    </View>
+    <Lucide name="chevron-right" size={18} color={colors.muted} accessible={false} />
+  </Pressable>;
+}
+
 const s = StyleSheet.create({
+  panel: { borderRadius: 16, paddingVertical: 4, overflow: 'hidden' },
+  actionRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 8 },
   page: { alignSelf: 'center', width: '100%', paddingTop: 12, paddingBottom: 32 },
   header: { alignItems: 'stretch', gap: 14, paddingBottom: 14 },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },

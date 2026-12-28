@@ -317,7 +317,8 @@ function FilterEditor({ initial, categories, account, onApply, onCategory }: {
         { value: 'all', label: 'Todos os formatos' }, ...supportedFormats.map((format) => ({ value: format, label: format.toUpperCase() })),
       ]} select={(format) => setFilters({ ...filters, format })} />
       <FilterChoices label="Agrupamento" value={filters.grouping} options={[
-        { value: 'all', label: 'Todos' }, { value: 'series', label: 'Séries' }, { value: 'individual', label: 'Obras independentes' },
+        { value: 'all', label: 'Agrupar séries e volumes' }, { value: 'files', label: 'Todos os arquivos' },
+        { value: 'series', label: 'Só séries' }, { value: 'individual', label: 'Só obras independentes' },
       ]} select={(grouping) => setFilters({ ...filters, grouping })} />
       <View style={s.switchRow}>
         <Text style={[s.rowLabel, s.grow, { color: colors.text }]}>Exibir obras pertencentes a volumes</Text>

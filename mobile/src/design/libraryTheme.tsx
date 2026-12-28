@@ -11,9 +11,9 @@ export type LibraryIcon = ComponentProps<typeof Lucide>['name'];
 export { libraryInk, libraryGradients } from '../config/colors';
 
 export const libraryMetrics = {
-  radius: { control: 8, card: 12, sheet: 20 },
+  radius: { control: 12, card: 16, sheet: 24 },
   space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
-  touch: 44,
+  touch: 48,
   feedbackMs: 150,
 } as const;
 
@@ -69,20 +69,21 @@ export function useLibraryTheme() {
 }
 
 type ButtonProps = {
-  label: string; icon?: LibraryIcon; onPress: () => void; disabled?: boolean;
-  variant?: 'primary' | 'secondary' | 'quiet' | 'danger'; style?: StyleProp<ViewStyle>;
+  label: string; accessibleName?: string; icon?: LibraryIcon; onPress: () => void; disabled?: boolean;
+  /** `read` is the candle: reserved for the action that opens a page. */
+  variant?: 'primary' | 'read' | 'secondary' | 'quiet' | 'danger'; style?: StyleProp<ViewStyle>;
 };
 
-export function LibraryButton({ label, icon, onPress, disabled, variant = 'primary', style }: ButtonProps) {
+export function LibraryButton({ label, accessibleName = label, icon, onPress, disabled, variant = 'primary', style }: ButtonProps) {
   const { colors } = useLibraryTheme();
   const [focused, setFocused] = useState(false);
-  const fills = { primary: colors.accent, secondary: colors.inset, quiet: 'transparent', danger: colors.dangerSoft };
-  const ink = { primary: colors.onAccent, secondary: colors.text, quiet: colors.accent, danger: colors.danger };
+  const fills = { primary: colors.accent, read: colors.editorial, secondary: colors.inset, quiet: 'transparent', danger: colors.dangerSoft };
+  const ink = { primary: colors.onAccent, read: colors.onEditorial, secondary: colors.text, quiet: colors.accent, danger: colors.danger };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} accessibilityState={{ disabled: !!disabled }}
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibleName} disabled={disabled} accessibilityState={{ disabled: !!disabled }}
       onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       android_ripple={{ color: colors.border }}
-      style={({ pressed }) => [styles.button, { backgroundColor: fills[variant] }, style,
+      style={({ pressed }) => [styles.button, { backgroundColor: fills[variant] }, variant === 'secondary' && { borderColor: colors.controlBorder }, style,
         focused && { borderColor: ink[variant] }, pressed && styles.pressed, disabled && styles.disabled]}>
       {icon && <Lucide name={icon} size={17} color={ink[variant]} accessible={false} />}
       <Text style={[libraryType.label, styles.buttonText, { color: ink[variant] }]}>{label}</Text>

@@ -34,5 +34,5 @@ export function estimateRemaining(
   const remainder = minutes % 60;
   const time = hours ? `${hours} h${remainder ? ` ${remainder} min` : ''}` : `${minutes} min`;
 
-  return { time: `≈ ${time} restantes`, basis: personalized ? 'No seu ritmo' : 'Ritmo médio' };
+  return { time: `${minutes === 1 || hours === 1 ? 'falta' : 'faltam'} ${time}`, basis: personalized ? 'No seu ritmo' : 'Ritmo médio' };
 }

@@ -4,6 +4,7 @@ import { Lucide } from '@react-native-vector-icons/lucide';
 import { AppSheet } from './AppSheet';
 import { LoadingIndicator } from './Loading';
 import { Wizard } from './Wizard';
+import { Masthead } from './PageHeader';
 import { VolumeCard } from './VolumeCard';
 import { SegmentControl } from './SegmentControl';
 import { useResponsiveLayout } from './atoms';
@@ -13,8 +14,8 @@ import type { Collection } from '../lib/organization';
 
 const modes = [{ value: 'grid', label: 'Grade' }, { value: 'list', label: 'Lista' }] as const;
 
-export function VolumeDirectory({ cards, ready, failed, onBack, onCreate, onOpen, onMenu, onCloud }: {
-  cards: VolumeCardModel[]; ready: boolean; failed: boolean; onBack: () => void; onCreate: () => void;
+export function VolumeDirectory({ cards, ready, failed, onCreate, onOpen, onMenu, onCloud }: {
+  cards: VolumeCardModel[]; ready: boolean; failed: boolean; onCreate: () => void;
   onOpen: (volume: Collection) => void; onMenu: (volume: Collection) => void; onCloud?: () => void;
 }) {
   const { colors } = useLibraryTheme();
@@ -30,19 +31,8 @@ export function VolumeDirectory({ cards, ready, failed, onBack, onCreate, onOpen
   const activeSort = volumeSortOptions.find(({ value }) => value === sort)?.label ?? 'Última leitura';
   const total = cards.length + (cards.length === 1 ? ' volume' : ' volumes');
   const header = <View style={s.header}>
-    <View style={s.toolbar}>
-      <LibraryButton label="Voltar" icon="arrow-left" variant="quiet" onPress={onBack} />
-      {onCloud && <LibraryIconButton icon="cloud" label="Gerenciar volumes na nuvem" onPress={onCloud} />}
-    </View>
-    <View style={s.toolbar}>
-      <View style={s.identity}>
-        <Text accessibilityRole="header" style={[libraryType.title, { color: colors.text }]}>Meus volumes</Text>
-        {ready && <Text accessibilityLiveRegion="polite" style={[libraryType.caption, { color: colors.secondary }]}>
-          {query.trim() ? visible.length + ' de ' + total : total}
-        </Text>}
-      </View>
-      <LibraryButton icon="plus" label="Criar volume" disabled={!ready} onPress={onCreate} />
-    </View>
+    <Masthead character="volumes" icon="layers" title="Meus volumes" caption={ready ? query.trim() ? visible.length + ' de ' + total : total : undefined}
+      action={<LibraryButton icon="plus" label="Criar volume" disabled={!ready} onPress={onCreate} />} />
     <View style={[s.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Lucide name="search" size={18} color={colors.muted} accessible={false} />
       <TextInput style={[s.input, { color: colors.text }]} accessibilityLabel="Buscar volumes por nome" value={query} onChangeText={setQuery}
@@ -51,7 +41,11 @@ export function VolumeDirectory({ cards, ready, failed, onBack, onCreate, onOpen
     </View>
     <View style={s.toolbar}>
       <SegmentControl label="Visualização dos volumes" options={modes} value={mode} onChange={setMode} />
-      <LibraryButton label={'Ordenar por ' + activeSort.toLocaleLowerCase('pt-BR')} icon="arrow-down-up" variant="quiet" onPress={() => setSorting(true)} />
+      <View style={s.actions}>
+        <LibraryButton label={activeSort} accessibleName={'Ordenar por ' + activeSort.toLocaleLowerCase('pt-BR')}
+          icon="arrow-down-up" variant="quiet" onPress={() => setSorting(true)} />
+        {onCloud && <LibraryIconButton icon="cloud" label="Gerenciar volumes na nuvem" onPress={onCloud} />}
+      </View>
     </View>
   </View>;
 
@@ -80,11 +74,11 @@ export function VolumeDirectory({ cards, ready, failed, onBack, onCreate, onOpen
 }
 
 const s = StyleSheet.create({
-  content: { alignSelf: 'center', width: '100%', paddingTop: 8, paddingBottom: 30 },
-  header: { gap: 12, paddingBottom: 18 },
+  content: { alignSelf: 'center', width: '100%', paddingTop: 10, paddingBottom: 30 },
+  header: { gap: 14, paddingBottom: 18 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  identity: { flexShrink: 1, gap: 3 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 12, paddingRight: 2, borderWidth: StyleSheet.hairlineWidth, borderRadius: 9 },
+  actions: { flexDirection: 'row', alignItems: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 12, paddingRight: 2, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14 },
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
   card: { marginBottom: 20 },
   center: { alignSelf: 'center' },

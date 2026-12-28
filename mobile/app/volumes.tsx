@@ -7,14 +7,12 @@ import { ShelfAccess } from '../src/components/ShelfAccess';
 import { FormField } from '../src/components/AccountForm';
 import { LoadingIndicator } from '../src/components/Loading';
 import { Wizard } from '../src/components/Wizard';
-import { LibraryButton, LibraryIconButton, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { LibraryButton, LibraryIconButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { getBookCoverUrl } from '../src/lib/library';
 import { getShelfUserId, requireSupabase } from '../src/lib/supabase';
 import { readCloudCatalog, readVolumeCatalog, refreshCloudCatalog, refreshVolumeCatalog, type ShelfVolume } from '../src/lib/cloudShelf';
 import type { Book } from '../src/lib/types';
-
-import { WallpaperHero } from '../src/components/WallpaperHero';
-import { wallpapers } from '../src/config/wallpapers';
+import { PageHeader } from '../src/components/PageHeader';
 
 export default function VolumesRoute() {
   return <ShelfAccess><Volumes /></ShelfAccess>;
@@ -22,7 +20,7 @@ export default function VolumesRoute() {
 
 function Volumes() {
   const { book } = useLocalSearchParams<{ book?: string }>();
-  const { isTablet, isLargeTablet, height, contentPadding, contentWidth, maxContentWidth } = useResponsiveLayout();
+  const { isLargeTablet, contentPadding, contentWidth, maxContentWidth } = useResponsiveLayout();
 
   const { colors } = useLibraryTheme();
   const notify = useFeedback();
@@ -145,13 +143,8 @@ function Volumes() {
   const shown = book ? volumes.filter((volume) => volume.chapters.some((chapter) => chapter.book_id === book)) : volumes;
   return <Screen>
     <ScrollView contentContainerStyle={[s.page, { maxWidth: maxContentWidth, paddingHorizontal: contentPadding }]}>
-      <View style={s.row}>
-        <LibraryButton label="Biblioteca" icon="arrow-left" variant="quiet" onPress={back} />
-      </View>
-      <WallpaperHero source={wallpapers.volumes} tall={isTablet && height >= 560}>
-        <Text style={[libraryType.title, { color: libraryInk.white }]}>Meus volumes<Text style={{ color: libraryInk.yellow }}>.</Text></Text>
-        <Text style={[libraryType.body, s.heroCopy, { color: libraryInk.softOnHero }]}>Agrupe suas obras e escolha a ordem dos capítulos.</Text>
-      </WallpaperHero>
+      <PageHeader title="Volumes na nuvem" caption="Escolha a ordem dos capítulos."
+        toolbar={<LibraryIconButton label="Voltar" icon="arrow-left" onPress={back} />} />
       <View style={s.section}>
         <Text accessibilityRole="header" style={[libraryType.section, s.grow, { color: colors.text }]}>{book ? 'Volumes da obra'
           : loading ? 'Coleção' : shown.length === 1 ? '1 volume' : `${shown.length} volumes`}</Text>
@@ -217,11 +210,11 @@ function Volumes() {
 }
 
 const s = StyleSheet.create({
-  page: { alignSelf: 'center', width: '100%', gap: 14, paddingTop: 6, paddingBottom: 32 },
+  page: { alignSelf: 'center', width: '100%', gap: 14, paddingBottom: 32 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 }, grow: { flex: 1 },
   section: { flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { alignItems: 'center', gap: 10, padding: 24 },
   center: { textAlign: 'center', maxWidth: 340 }, volume: { gap: 8 },
-  heroCopy: { maxWidth: 480 }, volumeGrid: { gap: 14 }, volumeGridWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
+  volumeGrid: { gap: 14 }, volumeGridWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
   cover: { width: 48, aspectRatio: 2 / 3, borderRadius: 5, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   chapter: { minHeight: 44, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: StyleSheet.hairlineWidth },
   pick: { minHeight: 44, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 8 },

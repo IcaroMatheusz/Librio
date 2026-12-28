@@ -1,28 +1,44 @@
 import { useState, type PropsWithChildren } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View, type ImageSourcePropType, type TextInputProps } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { libraryType, useLibraryTheme } from '../design/libraryTheme';
 import { BrandLogo } from './BrandLogo';
-import { WallpaperHero } from './WallpaperHero';
+import { wallpapers, type Wallpaper, type WallpaperName } from '../config/wallpapers';
 import { FormScrollView } from './FormScrollView';
 import { useResponsiveLayout } from './atoms';
 
-export function AccountForm({ artwork, title, focalPoint = 0.5, children }: PropsWithChildren<{ artwork: ImageSourcePropType; title: string; focalPoint?: number }>) {
+function Artwork({ name, style }: { name: WallpaperName; style: StyleProp<ViewStyle> }) {
   const { colors } = useLibraryTheme();
   const reduced = useReducedMotion();
-  const { isLargeTablet } = useResponsiveLayout();
-  return <SafeAreaView style={[s.flex, { backgroundColor: colors.background }]}>
-      <FormScrollView contentContainerStyle={[s.page, isLargeTablet && s.widePage]}>
-        <WallpaperHero source={artwork} compact focalPoint={focalPoint} style={isLargeTablet && s.wideHero}>
-          <BrandLogo theme="dark" height={44} />
-        </WallpaperHero>
-        <Animated.View entering={reduced ? undefined : FadeIn.duration(150)} style={[s.form, isLargeTablet && s.wideForm]}>
-          <Text accessibilityRole="header" style={[libraryType.title, { color: colors.text }]}>{title}</Text>
-          {children}
-        </Animated.View>
-      </FormScrollView>
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const { source, size, focus }: Wallpaper = wallpapers[name];
+  const scale = Math.max(box.width / size[0], box.height / size[1]);
+  const [width, height] = [size[0] * scale, size[1] * scale];
+  return <Animated.View entering={reduced ? undefined : FadeIn.duration(180)} style={[s.art, { backgroundColor: colors.inset }, style]}
+    onLayout={({ nativeEvent: { layout } }) => setBox(current =>
+      current.width === layout.width && current.height === layout.height ? current : { width: layout.width, height: layout.height })}>
+    {box.width > 0 && <Image accessible={false} source={source}
+      style={{ position: 'absolute', width, height, left: (box.width - width) * focus[0], top: (box.height - height) * focus[1] }} />}
+  </Animated.View>;
+}
+
+export function AccountForm({ wallpaper, title, children }: PropsWithChildren<{ wallpaper: WallpaperName; title: string }>) {
+  const { colors, mode } = useLibraryTheme();
+  const { width, height } = useResponsiveLayout();
+  const wide = width >= 700 && width > height;
+  const form = <View style={s.form}>
+    <BrandLogo theme={mode} height={40} />
+    <Text accessibilityRole="header" style={[s.title, { color: colors.text }]}>{title}</Text>
+    {children}
+  </View>;
+  return <SafeAreaView style={[s.flex, wide && s.split, { backgroundColor: colors.background }]}>
+    {wide && <Artwork name={wallpaper} style={s.wideArt} />}
+    <FormScrollView style={s.flex} contentContainerStyle={[s.page, wide && s.widePage]}>
+      {!wide && <Artwork name={wallpaper} style={{ height: Math.min(420, Math.max(150, height * 0.3)) }} />}
+      {form}
+    </FormScrollView>
   </SafeAreaView>;
 }
 
@@ -46,12 +62,13 @@ export function FormField({ label, secureTextEntry, ...props }: TextInputProps &
 }
 
 const s = StyleSheet.create({
-  flex: { flex: 1 }, page: { width: '100%', maxWidth: 516, alignSelf: 'center', flexGrow: 1, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 20, gap: 22 },
-  widePage: { maxWidth: 920, flexDirection: 'row', alignItems: 'center', gap: 30, paddingHorizontal: 28 },
-  wideHero: { flex: 1, minHeight: 300 },
-  wideForm: { flex: 1.15 },
-  form: { gap: 14 }, field: { gap: 5 },
-  input: { minHeight: 46, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 16 },
+  flex: { flex: 1 }, split: { flexDirection: 'row' },
+  page: { width: '100%', maxWidth: 560, alignSelf: 'center', flexGrow: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 24, gap: 20 },
+  widePage: { justifyContent: 'center', maxWidth: 480, paddingVertical: 24 },
+  art: { overflow: 'hidden', borderRadius: 20 }, wideArt: { flex: 1.1, borderRadius: 0 },
+  title: { fontSize: 30, lineHeight: 34, letterSpacing: -1, fontWeight: '900' },
+  form: { gap: 14, paddingHorizontal: 6 }, field: { gap: 6 },
+  input: { minHeight: 50, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 8, fontSize: 16 },
   password: { paddingEnd: 48 },
-  eye: { position: 'absolute', end: 0, top: 0, bottom: 0, width: 44, alignItems: 'center', justifyContent: 'center' },
+  eye: { position: 'absolute', end: 0, top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
 });

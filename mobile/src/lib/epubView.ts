@@ -1,4 +1,5 @@
 import { dark, light, type LibraryColors } from '../config/colors';
+import { normalizeLook, textFamilies, textLeadings } from './readerLook';
 import { normalizeRsvp, rsvpFonts, rsvpSpeed } from './rsvpSettings';
 
 function readerVariables(colors: LibraryColors) {
@@ -9,21 +10,23 @@ const fontOptions = Object.entries(rsvpFonts).map(([value, { label }]) => `<opti
 const fontFamilies = JSON.stringify(Object.fromEntries(Object.entries(rsvpFonts).map(([value, { family }]) => [value, family])));
 
 export function epubView(content: string, fontScale: number, initialProgress: number, initialWord?: number) {
+  const style = normalizeLook();
   const size = 18 * Math.max(0.85, Math.min(1.6, fontScale));
   const initialPosition = Math.max(0, Math.min(100, initialProgress)) / 100;
   const startWord = initialWord !== undefined && Number.isSafeInteger(initialWord) && initialWord >= 0 ? initialWord : null;
   const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   return String.raw`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none'"><style>
-    :root{${readerVariables(dark)};color-scheme:dark;background:var(--reader-background);--reading-size:${size}px;--rsvp-font:Georgia,serif}
+    :root{${readerVariables(dark)};color-scheme:dark;background:var(--reader-background);--reading-size:${size}px;--reading-leading:${textLeadings[style.leading]};--reading-family:${textFamilies[style.family]};--rsvp-font:Georgia,serif}
     :root[data-theme="light"]{${readerVariables(light)};color-scheme:light}
     *{box-sizing:border-box}
     body{margin:0;background:var(--reader-background);color:var(--reader-secondary);overflow-anchor:none;overscroll-behavior:contain}
-    #librio-content{margin:0 auto;padding:clamp(24px,5vw,52px) clamp(22px,7vw,66px) 100px;overflow-wrap:anywhere;max-width:820px;font:var(--reading-size)/1.8 Georgia,serif;letter-spacing:.01em}
-    #librio-content img{max-width:100%;height:auto;display:block;margin:24px auto;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+    #librio-content{margin:0 auto;padding:clamp(24px,5vw,52px) clamp(22px,7vw,66px) 100px;overflow-wrap:anywhere;max-width:42em;color:var(--reader-text);font:var(--reading-size)/var(--reading-leading) var(--reading-family);hyphens:auto;text-wrap:pretty}
+    #librio-content img{max-width:100%;height:auto;display:block;margin:28px auto;border-radius:6px}
     #librio-content p{margin:0 0 1.25em}
-    #librio-content h1,#librio-content h2,#librio-content h3{font-family:system-ui,sans-serif;line-height:1.3;color:var(--reader-text);margin:1.6em 0 .7em}
-    #librio-content a{color:var(--reader-accent);text-decoration:none}
-    #librio-content blockquote{border-inline-start:3px solid var(--reader-accent);padding-inline-start:16px;color:var(--reader-muted);margin:1.4em 0}
+    #librio-content h1,#librio-content h2,#librio-content h3{font-family:system-ui,sans-serif;font-weight:800;line-height:1.2;letter-spacing:-.02em;text-wrap:balance;hyphens:none;color:var(--reader-text);margin:1.8em 0 .8em}
+    #librio-content h1{font-size:1.65em}
+    #librio-content a{color:var(--reader-accent);text-decoration:underline;text-underline-offset:.16em;text-decoration-thickness:1px}
+    #librio-content blockquote{font-style:italic;color:var(--reader-secondary);margin:1.5em 1.4em}
     #librio-content svg,#librio-content table,#librio-content pre{max-width:100%;overflow:auto}
     .chapter{padding-bottom:36px}
     .page-break{height:1px;margin:40px 0;background:var(--reader-border)}
@@ -162,7 +165,7 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
         suffix.textContent=graphemes.slice(pivot+1).join('');
         word.style.fontSize=graphemes.length>12?'clamp(14px,'+110/graphemes.length+'vw,36px)':'';
         const remaining=Math.ceil((words.length-1-currentWord)/preferences.wpm);
-        status.textContent=(currentWord+1).toLocaleString('pt-BR')+' / '+words.length.toLocaleString('pt-BR')+' palavras · '+(remaining?'≈ '+remaining+' min restantes':'Fim do texto');
+        status.textContent=(currentWord+1).toLocaleString('pt-BR')+' / '+words.length.toLocaleString('pt-BR')+' palavras · '+(remaining?(remaining===1?'falta ':'faltam ')+remaining+' min':'Fim do texto');
         playButton.textContent=playing?'Pausar':'Reproduzir';
         playButton.disabled=!playing&&currentWord>=words.length-1;
         backButton.disabled=currentWord===0;
@@ -245,6 +248,13 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
       };
       window.LibrioTextSize=(scale)=>{
         document.documentElement.style.setProperty('--reading-size',18*scale+'px');
+        reflow();
+      };
+
+      window.LibrioTextStyle=(family,leading)=>{
+        const style=document.documentElement.style;
+        style.setProperty('--reading-family',family);
+        style.setProperty('--reading-leading',leading);
         reflow();
       };
 

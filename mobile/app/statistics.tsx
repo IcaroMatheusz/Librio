@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Screen, useResponsiveLayout } from '../src/components/atoms';
+import { Masthead } from '../src/components/PageHeader';
+import { MainMenu } from '../src/components/MainMenu';
 import { Wizard } from '../src/components/Wizard';
 import { AppSheet } from '../src/components/AppSheet';
 import { ShelfAccess } from '../src/components/ShelfAccess';
-import { LibraryButton, LibraryProgress, libraryGradients, libraryInk, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
+import { LibraryButton, LibraryProgress, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
 import { listActivity, localDate, periodLabels, shiftDate, summarizeActivity, type Activity, type Period } from '../src/lib/readingActivity';
 import { getShelfUserId } from '../src/lib/supabase';
 
@@ -30,7 +32,7 @@ export default function StatisticsRoute() {
 function Statistics() {
   const { offline } = useLocalSearchParams<{ offline?: string }>();
   const { colors } = useLibraryTheme();
-  const { contentPadding, maxContentWidth, isTablet } = useResponsiveLayout();
+  const { contentPadding, maxContentWidth, isTablet } = useResponsiveLayout(undefined, true);
   const [period, setPeriod] = useState<Period>('month30');
   const [choosingPeriod, setChoosingPeriod] = useState(false);
   const [data, setData] = useState<Activity[]>();
@@ -57,18 +59,17 @@ function Statistics() {
     Array.from({ length: 7 }, (_, col) => row * 7 + col - start + 1));
   const maxWeek = Math.max(1, ...week.map((day) => recent.days.get(localDate(day)) ?? 0));
   const metrics = [
+    ['Páginas únicas', integer.format(summary.pages)], ['Dias ativos', integer.format(summary.days.size)],
     ['Média diária', elapsed(summary.average)], ['Releituras de páginas', integer.format(summary.rereads)],
     ['Livros concluídos', integer.format(summary.books)], ['Quadrinhos e mangás concluídos', integer.format(summary.comics)],
     ['Obras iniciadas', integer.format(summary.started)],
     ['Sequência atual', daysLabel(summary.current)], ['Maior sequência', daysLabel(summary.longest)],
   ];
   return <Screen>
+    <MainMenu current="statistics" guest={offline === '1'}>
     <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: contentPadding, maxWidth: maxContentWidth }]}>
-      <View style={s.toolbar}>
-        <LibraryButton label="Biblioteca" icon="arrow-left" variant="quiet" onPress={() => router.canGoBack() ? router.back() : router.replace({ pathname: '/library', params: { offline } })} />
-        <LibraryButton label={periodName} icon="chevron-down" variant="secondary" onPress={() => setChoosingPeriod(true)} />
-      </View>
-      <Text accessibilityRole="header" style={[libraryType.title, { color: colors.text }]}>Estatísticas de leitura</Text>
+      <Masthead character="statistics" icon="clock" title="Estatísticas" caption={summary.duration ? elapsed(summary.duration) + ' de leitura' : undefined}
+        action={<LibraryButton label={periodName} accessibleName={'Período: ' + periodName} icon="chevron-down" variant="secondary" onPress={() => setChoosingPeriod(true)} />} />
       {failed || !data || !summary.duration ? <View style={[s.block, { backgroundColor: colors.surface }]}>
         <Wizard mood={failed ? 'sad' : data?.length ? 'sleeping' : 'reading'} />
         <Text style={[libraryType.section, { color: colors.text }]}>{failed ? 'Estatísticas indisponíveis' : !data ? 'Carregando…'
@@ -76,41 +77,20 @@ function Statistics() {
         <Text style={[libraryType.body, { color: colors.secondary }]}>{failed ? 'Volte à estante e abra esta tela novamente.' : data?.length
           ? 'Escolha outro período para consultar seu histórico.' : 'Abra uma obra para começar. O Librio registra o tempo ativo e as páginas lidas neste aparelho, mesmo offline.'}</Text>
       </View> : <>
-        <View style={s.summary}>
-          <View style={s.summaryLead}>
-            <Text style={[libraryType.caption, { color: libraryInk.yellow }]}>Tempo de leitura</Text>
-            <Text style={[libraryType.title, { color: libraryInk.white, fontSize: 40, lineHeight: 48 }]}>{elapsed(summary.duration)}</Text>
-          </View>
-          <View style={s.summarySide}>
-            <Text style={[libraryType.section, { color: libraryInk.white }]}>{integer.format(summary.pages)}</Text>
-            <Text style={[libraryType.caption, { color: libraryInk.softOnHero }]}>Páginas únicas</Text>
-          </View>
-          <View style={s.summarySide}>
-            <Text style={[libraryType.section, { color: libraryInk.white }]}>{integer.format(summary.days.size)}</Text>
-            <Text style={[libraryType.caption, { color: libraryInk.softOnHero }]}>Dias ativos</Text>
-          </View>
-        </View>
-        <View style={[s.metrics, { borderColor: colors.border }]}>
-          {metrics.map(([label, value]) => <View key={label} style={s.metric}>
-            <Text style={[libraryType.section, { color: colors.text }]}>{value}</Text>
-            <Text style={[libraryType.caption, { color: colors.secondary }]}>{label}</Text>
-          </View>)}
-        </View>
-        <Text style={[libraryType.caption, { color: colors.secondary }]}>Páginas contabilizadas em PDF, CBR e CBZ. EPUB contribui com tempo, posição e conclusão.</Text>
         <View style={[s.visuals, isTablet && s.wide]}>
-          <View style={[s.panel, { backgroundColor: colors.surface }]}>
+          <View style={[s.panel, isTablet && s.panelWide, { backgroundColor: colors.surface }]}>
           <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Últimos sete dias</Text>
           <View style={s.chart}>
           {week.map((day) => {
             const time = recent.days.get(localDate(day)) ?? 0;
             return <View key={localDate(day)} style={s.day} accessible accessibilityLabel={dayOfMonth.format(day) + ', ' + elapsed(time)}>
-              <View style={[s.bar, { height: Math.max(3, time / maxWeek * 76), backgroundColor: time ? colors.accent : colors.controlBorder }]} />
+              <View style={[s.bar, { height: Math.max(3, time / maxWeek * 76), backgroundColor: time ? colors.progress : colors.track }]} />
               <Text style={[libraryType.caption, { color: colors.secondary }]}>{daysInWeek.format(day).replace('.', '')}</Text>
             </View>;
           })}
           </View>
           </View>
-          <View style={[s.panel, { backgroundColor: colors.surface }]}>
+          <View style={[s.panel, isTablet && s.panelWide, { backgroundColor: colors.surface }]}>
             <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Calendário de atividade</Text>
             <Text style={[libraryType.caption, { color: colors.secondary }]}>{monthTitle.format(today)}</Text>
             <View style={s.calendar}>
@@ -124,7 +104,7 @@ function Statistics() {
                   const date = new Date(today.getFullYear(), today.getMonth(), day);
                   const time = recent.days.get(localDate(date)) ?? 0;
                   return <View key={day} accessible accessibilityLabel={dayOfMonth.format(date) + ', ' + elapsed(time)}
-                    style={[s.cell, { backgroundColor: time ? colors.accent : colors.inset }]}>
+                    style={[s.cell, { backgroundColor: time ? colors.progress : colors.inset }]}>
                     <Text style={[libraryType.caption, { color: time ? colors.onAccent : colors.muted }]}>{day}</Text>
                   </View>;
                 })}
@@ -132,6 +112,14 @@ function Statistics() {
             </View>
           </View>
         </View>
+        <View style={[s.metrics, isTablet && s.metricsWide, { backgroundColor: colors.surface }]}>
+          {metrics.map(([label, value], index) => <View key={label} accessible accessibilityLabel={label + ': ' + value}
+            style={[s.metric, { borderColor: colors.border }, index === 0 && s.metricFirst, isTablet && [s.metricWide, index === 1 && s.metricFirst]]}>
+            <Text style={[s.grow, libraryType.body, { color: colors.secondary }]}>{label}</Text>
+            <Text style={[s.metricValue, { color: colors.text }]}>{value}</Text>
+          </View>)}
+        </View>
+        <Text style={[libraryType.caption, { color: colors.secondary }]}>Páginas contabilizadas em PDF, CBR e CBZ. EPUB contribui com tempo, posição e conclusão.</Text>
         <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Histórico mensal</Text>
         <View style={s.history}>
           {[...summary.months.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([month, time]) =>
@@ -163,22 +151,23 @@ function Statistics() {
       {periodLabels.map(({ key, label }) => <LibraryButton key={key} label={label} variant={period === key ? 'secondary' : 'quiet'}
         onPress={() => { setPeriod(key); setChoosingPeriod(false); }} />)}
     </AppSheet>}
+    </MainMenu>
   </Screen>;
 }
 
 const s = StyleSheet.create({
-  page: { alignSelf: 'center', width: '100%', paddingTop: 12, paddingBottom: 42, gap: 17 },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 5 },
-  block: { padding: 18, borderRadius: 12, gap: 9 },
-  summary: { backgroundColor: libraryInk.hero, backgroundImage: libraryGradients.feature, flexDirection: 'row', flexWrap: 'wrap',
-    gap: 14, alignItems: 'flex-end', padding: 18, borderRadius: 14 },
-  summaryLead: { minWidth: 120, flexGrow: 1 },
-  summarySide: { minWidth: 66, flexGrow: 1 },
+  page: { alignSelf: 'center', width: '100%', paddingTop: 10, paddingBottom: 42, gap: 17 },
+  block: { padding: 20, borderRadius: 16, alignItems: 'flex-start', gap: 9 },
   visuals: { gap: 12 },
   wide: { flexDirection: 'row', alignItems: 'stretch' },
-  panel: { flex: 1, gap: 7, padding: 15, borderRadius: 12, minWidth: 0 },
-  metrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 15, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1 },
-  metric: { minWidth: 118, flexBasis: '30%', flexGrow: 1, gap: 3 },
+  panel: { gap: 7, padding: 16, borderRadius: 16, minWidth: 0 },
+  panelWide: { flex: 1 },
+  metrics: { paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16 },
+  metric: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  metricsWide: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 40 },
+  metricWide: { width: '46%', flexGrow: 1 },
+  metricFirst: { borderTopWidth: 0 },
+  metricValue: { fontSize: 17, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   chart: { flexDirection: 'row', gap: 4, height: 118, padding: 10, justifyContent: 'space-around', borderRadius: 12 },
   day: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 5 },
   bar: { width: '70%', maxWidth: 34, borderRadius: 4 },

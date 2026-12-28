@@ -1,14 +1,23 @@
-import type { PropsWithChildren } from 'react';
+import { createContext, useContext, type PropsWithChildren } from 'react';
 import { Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LibraryButton, libraryMetrics, libraryType, useLibraryTheme } from '../design/libraryTheme';
 import { responsiveLayout, type ShelfDensity } from '../lib/responsiveLayout';
 
-export function useResponsiveLayout(density?: ShelfDensity) {
+/** Width taken by the side menu; screens below it lay out in what is left. */
+export const MenuInset = createContext(0);
+export const menuRailWidth = 92;
+export const usesMenuRail = (width: number, height: number) => width >= 840 || (width >= 600 && height < 460);
+
+export function useResponsiveLayout(density?: ShelfDensity, withMenu = false) {
+  const inset = useContext(MenuInset);
   const { width, height, fontScale } = useWindowDimensions();
   const safe = useSafeAreaInsets();
-  return responsiveLayout(Math.max(0, width - safe.left - safe.right), Math.max(0, height - safe.top - safe.bottom), density, fontScale);
+  const available = Math.max(0, width - safe.left - safe.right);
+  const availableHeight = Math.max(0, height - safe.top - safe.bottom);
+  const rail = withMenu && usesMenuRail(available, availableHeight) ? menuRailWidth : inset;
+  return responsiveLayout(Math.max(0, available - rail), availableHeight, density, fontScale);
 }
 
 export function Screen({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
@@ -29,7 +38,7 @@ export function Surface({ children, style }: PropsWithChildren<{ style?: StylePr
 export function Badge({ label }: { label: string }) {
   const { colors } = useLibraryTheme();
   return <Text style={{ color: colors.secondary, backgroundColor: colors.inset, borderRadius: 4,
-    paddingHorizontal: 6, paddingVertical: 3, fontSize: 10, fontWeight: '700' }}>{label}</Text>;
+    paddingHorizontal: 6, paddingVertical: 3, fontSize: 12, fontWeight: '700' }}>{label}</Text>;
 }
 
 export function Action({ title, onPress, quiet, danger, disabled, style }: {

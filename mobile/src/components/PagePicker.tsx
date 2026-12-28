@@ -1,11 +1,10 @@
 import { useRef, useState, type ComponentRef } from 'react';
-import { Pressable, Text, TextInput, StyleSheet } from 'react-native';
-import { Lucide } from '@react-native-vector-icons/lucide';
+import { Pressable, Text, TextInput, StyleSheet, View } from 'react-native';
 import { AppSheet } from './AppSheet';
 import { LibraryButton, libraryType, themedStyles, useLibraryTheme } from '../design/libraryTheme';
 
-export function PagePicker({ page, total, screen, onSelect }: {
-  page: number; total: number; screen?: boolean; onSelect: (page: number) => void;
+export function PagePicker({ page, total, screen, detail, onSelect }: {
+  page: number; total: number; screen?: boolean; detail?: string; onSelect: (page: number) => void;
 }) {
   const s = useStyles();
   const { colors } = useLibraryTheme();
@@ -28,11 +27,14 @@ export function PagePicker({ page, total, screen, onSelect }: {
 
   return (
     <>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${jumpLabel}. Atual ${page} de ${total}`}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${jumpLabel}. Atual ${page} de ${total}${detail ? '. ' + detail : ''}`}
         accessibilityHint="Abre o seletor numérico" style={({ pressed }) => [s.trigger, pressed && s.pressed]}
         onPress={() => { setDraft(String(page)); setInvalid(false); setOpen(true); }}>
-        <Lucide name="list-ordered" size={16} color={colors.accent} accessible={false} />
-        <Text style={s.number}>{page} / {total}</Text>
+        <View style={s.position}>
+          <Text style={s.number}>{page}</Text>
+          <Text style={[libraryType.label, s.detail, { color: colors.secondary }]}>de {total}</Text>
+        </View>
+        {!!detail && <Text numberOfLines={1} style={[libraryType.caption, s.detail, { color: colors.secondary }]}>{detail}</Text>}
       </Pressable>
       <AppSheet visible={open} title={jumpLabel} onClose={() => setOpen(false)} onShow={() => input.current?.focus()}>
               <Text style={[libraryType.body, { color: colors.secondary }]}>Escolha um número de 1 a {total}.</Text>
@@ -48,9 +50,12 @@ export function PagePicker({ page, total, screen, onSelect }: {
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
-  trigger: { minHeight: 44, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8, backgroundColor: colors.inset },
+  trigger: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 8, borderRadius: 14 },
   pressed: { opacity: 0.75 },
-  number: { color: colors.text, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  input: { minHeight: 46, borderRadius: 8, borderWidth: 1, borderColor: colors.controlBorder, backgroundColor: colors.inset, paddingHorizontal: 12, fontSize: 20, color: colors.text },
+  position: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  detail: { fontVariant: ['tabular-nums'] },
+  number: { minWidth: 52, paddingHorizontal: 10, paddingVertical: 3, textAlign: 'center', borderRadius: 8, borderWidth: 1, borderColor: colors.controlBorder,
+    backgroundColor: colors.inset, color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  input: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: colors.controlBorder, backgroundColor: colors.inset, paddingHorizontal: 12, fontSize: 20, color: colors.text },
   invalid: { borderColor: colors.danger }, error: { color: colors.danger, fontSize: 13 },
 }));

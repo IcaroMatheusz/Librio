@@ -5,18 +5,22 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useLibraryTheme } from '../design/libraryTheme';
 import { AppearancePreferences } from './AppearancePreferences';
 import { AppSheet, useFeedback } from './AppSheet';
+import { normalizeLook, type ReaderLook } from '../lib/readerLook';
 import { normalizeRsvp, type RsvpSettings } from '../lib/rsvpSettings';
 
 const preferenceKey = 'librio:page-fade';
 const slideKey = 'librio:page-slide';
 const rsvpKey = 'librio:rsvp-settings';
+const lookKey = 'librio:reader-look';
 const Preferences = createContext<{
   fade: boolean; slide: boolean; reducedMotion: boolean;
   setFade: (value: boolean, onStorageError?: () => void) => void;
   setSlide: (value: boolean, onStorageError?: () => void) => void; open: () => void;
   rsvp: RsvpSettings; setRsvp: (value: Partial<RsvpSettings>) => void;
+  look: ReaderLook; setLook: (value: Partial<ReaderLook>) => void;
 }>({
   fade: false, slide: true, reducedMotion: false, setFade: () => {}, setSlide: () => {}, open: () => {}, rsvp: normalizeRsvp(), setRsvp: () => {},
+  look: normalizeLook(), setLook: () => {},
 });
 
 export function useReaderSettings() { return useContext(Preferences); }
@@ -29,6 +33,9 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
   const [fade, setFade] = useState(false);
   const [slide, setSlide] = useState(true);
   const [rsvp, setRsvp] = useState(normalizeRsvp());
+  const [look, setLook] = useState(normalizeLook());
+  const lookChanged = useRef(false);
+  const lookWrite = useRef(Promise.resolve());
   const [reducedMotion, setReducedMotion] = useState(useReducedMotion());
   const revisions = useRef(new Map<string, number>());
   const saved = useRef(Promise.resolve());
@@ -45,6 +52,9 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
     }).catch(() => {});
     void AsyncStorage.getItem(rsvpKey).then((value) => {
       if (active && !rsvpChanged.current && value) setRsvp(normalizeRsvp(JSON.parse(value)));
+    }).catch(() => {});
+    void AsyncStorage.getItem(lookKey).then((value) => {
+      if (active && !lookChanged.current && value) setLook(normalizeLook(JSON.parse(value)));
     }).catch(() => {});
     const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
     return () => { active = false; motion.remove(); };
@@ -73,9 +83,18 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
     });
   }
 
+  function changeLook(value: Partial<ReaderLook>) {
+    lookChanged.current = true;
+    const next = normalizeLook({ ...look, ...value });
+    setLook(next);
+    lookWrite.current = lookWrite.current.then(() => AsyncStorage.setItem(lookKey, JSON.stringify(next))).catch(() => {
+      notify('Preferência não salva', 'A mudança vale até você fechar o Librio. Tente escolher novamente.');
+    });
+  }
+
   return (
     <Preferences.Provider value={{ fade, slide, reducedMotion, setFade: changeFade, setSlide: changeSlide,
-      open: () => { setWriteError(false); setOpen(true); }, rsvp, setRsvp: changeRsvp }}>
+      open: () => { setWriteError(false); setOpen(true); }, rsvp, setRsvp: changeRsvp, look, setLook: changeLook }}>
       {children}
       <AppSheet title="Preferências de leitura" visible={open} onClose={() => setOpen(false)}>
         <AppearancePreferences fade={fade} onFade={changeFade} slide={slide} onSlide={changeSlide} reduced={reducedMotion} />

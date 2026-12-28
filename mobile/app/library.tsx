@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Lucide } from '@react-native-vector-icons/lucide';
-import { ActivityIndicator, FlatList, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 import type { Directory, File } from 'expo-file-system';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -9,10 +9,11 @@ import { useResponsiveLayout } from '../src/components/atoms';
 import { BrandLogo } from '../src/components/BrandLogo';
 import { Wizard } from '../src/components/Wizard';
 import { FormScrollView } from '../src/components/FormScrollView';
-import { LibraryMasthead, LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
+import { Masthead } from '../src/components/PageHeader';
+import { LibraryBookCard, ReadingCard } from '../src/components/LibraryBooks';
 import { LibrarySheets, useLibraryFeedback, type LibrarySheet } from '../src/components/LibrarySheets';
 import { LibraryButton, LibraryIconButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
-import { getCloudStorage, getProfile, type StorageInfo } from '../src/lib/account';
+import { getCloudStorage, type StorageInfo } from '../src/lib/account';
 import { getBookCoverUrl, pickAndUploadBook, uploadBook } from '../src/lib/library';
 import {
   getLocalFile, importLocalFiles, importLocalFolder, linkLocalCopy, localCategory, localFolder, localProgressKey, localTitle,
@@ -33,7 +34,8 @@ import { defaultLibraryFilters, hasCloudLink, hasReadingPosition, latestCheckpoi
 import { AppSheet } from '../src/components/AppSheet';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { SegmentControl } from '../src/components/SegmentControl';
-import { VolumeCard } from '../src/components/VolumeCard';
+import { MainMenu } from '../src/components/MainMenu';
+import { VolumeCard, VolumeRow } from '../src/components/VolumeCard';
 import { BatchMetadata } from '../src/components/BatchMetadata';
 import { indexCollections, shelfTiles, type ShelfTile } from '../src/lib/shelfGrouping';
 import type { ShelfDensity } from '../src/lib/responsiveLayout';
@@ -68,14 +70,13 @@ function Library() {
   const guest = offline === '1';
   const [density, setDensity] = useState<ShelfDensity>('auto');
   const densityChanged = useRef(false);
-  const { cardWidth, contentWidth, columns, contentPadding, cardGap, maxContentWidth, isTablet, height } = useResponsiveLayout(density);
+  const { cardWidth, contentWidth, columns, contentPadding, cardGap, maxContentWidth, isTablet } = useResponsiveLayout(density, true);
   const [books, setBooks] = useState<Book[]>([]);
   const [userId, setUserId] = useState<string>();
   const [local, setLocal] = useState<LocalBook[]>([]);
   const [covers, setCovers] = useState<Record<string, string | null>>({});
   const [progress, setProgress] = useState<Record<string, Checkpoint>>({});
   const [history, setHistory] = useState<Record<string, Checkpoint>>({});
-  const [avatar, setAvatar] = useState<string | null>(null);
   const [quotaLoaded, setQuotaLoaded] = useState(false);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [syncProgress, setSyncProgress] = useState(true);
@@ -89,7 +90,7 @@ function Library() {
   const [volumeHistory, setVolumeHistory] = useState<Record<string, number>>({});
   const organization = organizationState?.owner === userId ? organizationState?.data ?? emptyOrganization : emptyOrganization;
   const legacyVolumes = useMemo(() => volumeState && volumeState.owner === userId ? volumeState.data : [], [userId, volumeState]);
-  const [grouped, setGrouped] = useState(true);
+  const grouped = filters.grouping !== 'files';
   const [newSeries, setNewSeries] = useState<Collection>();
   const [organizing, setOrganizing] = useState(false);
   const [selection, setSelection] = useState<Set<string>>();
@@ -164,7 +165,7 @@ function Library() {
     }).finally(() => { if (current()) setLocalLoaded(true); });
 
     if (!account) {
-      setBooks([]); setProgress({}); setCovers({}); setAvatar(null); setCloudLoaded(true);
+      setBooks([]); setProgress({}); setCovers({}); setCloudLoaded(true);
       await Promise.all([loadLocal, organized]);
       return;
     }
@@ -204,7 +205,6 @@ function Library() {
       loadLocal,
       organized,
       loadCloud,
-      getProfile().then(({ avatarUrl }) => { if (current()) setAvatar(avatarUrl); }).catch(() => {}),
     ]);
   }, [guest, notify]);
 
@@ -371,9 +371,8 @@ function Library() {
   const visibleVolumes = useMemo(() => findVolumes(volumeModels, query, 'recent'), [volumeModels, query]);
   const volumeGrid = volumeLayout(contentWidth, cardGap);
   const featuredVolumes = useMemo(() => visibleVolumes.slice(0, featuredVolumeLimit), [visibleVolumes]);
-  const featuredColumns = Math.min(volumeGrid.columns, Math.max(1, featuredVolumes.length));
-  const featuredWidth = featuredColumns === 1 && isTablet ? Math.min(contentWidth, 560)
-    : (contentWidth - (featuredColumns - 1) * cardGap) / featuredColumns;
+  const featuredWidth = isTablet ? Math.min(380, (contentWidth - cardGap) / 2)
+    : contentWidth - (featuredVolumes.length > 1 ? 28 : 0);
   const managed = manage ? lookup.get(manage) : undefined;
   const visibleSheet = sheet ?? (managed ? { kind: 'work', entry: managed } as const
     : settings === 'storage' && userId ? { kind: 'storage' } as const : null);
@@ -512,12 +511,14 @@ function Library() {
     return filters[filter] !== defaultLibraryFilters[filter];
   });
   const searching = !!query.trim() || reading !== 'all' || advanced;
+  const mixedShelf = entries.some(({ offline: saved }) => !saved);
   const loading = !localLoaded || !organizationState || organizationState.owner !== userId || (!guest && !cloudLoaded && !entries.length);
 
   return (
     <SafeAreaView style={[s.flex, { backgroundColor: colors.background }]}>
       {pendingRar && <RarExtractor key={pendingRar.folder.uri} file={pendingRar.file} directory={pendingRar.folder} coverOnly
         onStatus={() => {}} onComplete={(pages) => pendingRar.done(pages[0]?.uri)} onError={() => pendingRar.done()} />}
+      <MainMenu current="shelf" guest={guest}>
       <FlatList
         renderScrollComponent={props => <FormScrollView {...props} />}
         keyboardShouldPersistTaps="handled"
@@ -534,18 +535,10 @@ function Library() {
           <View style={s.header}>
             <View style={s.toolbar}>
               <BrandLogo theme={mode} height={36} />
-              <View style={s.tools}>
-                <LibraryIconButton label="Estatísticas de leitura" icon="chart-no-axes-column" onPress={() => router.push({ pathname: '/statistics', params: { offline } })} />
-                <LibraryIconButton icon="settings-2" label="Preferências de leitura" onPress={() => setSheet({ kind: 'preferences' })} />
-                {guest ? <LibraryButton label="Entrar" variant="secondary" onPress={() => router.replace('/')} /> :
-                  <Pressable accessibilityRole="button" accessibilityLabel="Meu perfil" style={s.avatarButton} onPress={() => router.push('/profile')}>
-                    <View style={[s.avatar, { backgroundColor: colors.surface, borderColor: colors.controlBorder }]}>
-                      {avatar ? <Image source={{ uri: avatar }} style={s.photo} /> : <Lucide name="user-round" size={18} color={colors.secondary} />}
-                    </View>
-                  </Pressable>}
-              </View>
+              <LibraryIconButton icon="settings" label="Preferências de leitura" onPress={() => setSheet({ kind: 'preferences' })} />
             </View>
-            <LibraryMasthead count={entries.length} loading={loading} tablet={isTablet && height >= 500} />
+            <Masthead character="shelf" title="Minha estante" icon="library-big"
+              caption={loading ? 'Carregando acervo…' : entries.length === 1 ? '1 obra no acervo' : entries.length + ' obras no acervo'} />
             {resume.length > 0 && (
               <View style={s.group}>
                 <Text accessibilityRole="header" style={[libraryType.section, { color: colors.text }]}>Continuar lendo</Text>
@@ -577,11 +570,11 @@ function Library() {
                 <LibraryButton label="Ver todos" variant="quiet" onPress={() => details('volumes')} />
               </View>
               {featuredVolumes.length > 0 && <FlatList horizontal
-                showsHorizontalScrollIndicator={Platform.OS === 'web' && featuredVolumes.length > featuredColumns}
+                showsHorizontalScrollIndicator={Platform.OS === 'web' && featuredVolumes.length > 1}
                 accessibilityLabel="Carrossel de volumes" data={featuredVolumes}
-                keyExtractor={({ collection }) => collection.id} initialNumToRender={featuredColumns + 1}
+                keyExtractor={({ collection }) => collection.id} initialNumToRender={isTablet ? 4 : 2}
                 ItemSeparatorComponent={() => <View style={{ width: cardGap }} />}
-                renderItem={({ item }) => <VolumeCard card={item} width={featuredWidth} onOpen={openVolume} onMenu={openVolumeMenu} />} />}
+                renderItem={({ item }) => <VolumeRow card={item} width={featuredWidth} onOpen={openVolume} onMenu={openVolumeMenu} />} />}
               {!visibleVolumes.length && !loading && <Text style={[libraryType.caption, { color: colors.secondary }]}>
                 Crie um volume para reunir suas obras.
               </Text>}
@@ -590,7 +583,7 @@ function Library() {
               <View style={s.sectionRow}>
                 <Text accessibilityRole="header" style={[s.flex, libraryType.section, { color: colors.text }]}>Meu acervo</Text>
                 {selecting ? <LibraryButton label="Sair da seleção" variant="quiet" onPress={() => setSelection(undefined)} /> : <>
-                  <LibraryButton label="Adicionar obra" icon="plus" disabled={busy} onPress={() => setSheet({ kind: 'add' })} />
+                  <LibraryButton label="Adicionar" accessibleName="Adicionar obra" icon="plus" variant="secondary" disabled={busy} onPress={() => setSheet({ kind: 'add' })} />
                   {entries.length > 0 && <LibraryIconButton icon="ellipsis" label="Organizar acervo" onPress={() => setOrganizing(true)} />}
                 </>}
               </View>
@@ -606,15 +599,12 @@ function Library() {
                 </View>
               </View>
               <View style={s.controls}>
-                {!selecting && <SegmentControl label="Visualização do acervo" value={grouped ? 'grouped' : 'files'}
-                  options={[{ value: 'grouped', label: 'Agrupado' }, { value: 'files', label: 'Arquivos' }]}
-                  onChange={(view) => setGrouped(view === 'grouped')} stretch />}
                 {selecting && <LibraryButton label={'Editar selecionadas (' + selection.size + ')'} icon="pencil"
                   disabled={!selection.size} onPress={() => setBatchOpen(true)} />}
                 <SegmentControl label="Estado da leitura" value={reading} options={readingFilters} onChange={setReading} stretch />
               </View>
               {advanced && <View style={s.activeFilters}>
-                <Text style={[libraryType.caption, { color: colors.muted }]}>{filters.category || 'Filtros avançados aplicados'}</Text>
+                <Text style={[libraryType.caption, { color: colors.muted }]}>{filters.category || (grouped ? 'Filtros avançados aplicados' : 'Mostrando todos os arquivos')}</Text>
                 <Pressable accessibilityRole="button" onPress={() => setFilters(defaultLibraryFilters)} style={s.clearFilters}>
                   <Text style={[libraryType.label, { color: colors.accent }]}>Limpar filtros</Text>
                 </Pressable>
@@ -633,7 +623,7 @@ function Library() {
           <Wizard mood={searching ? 'confused' : entries.length ? 'winking' : cloudError && userId ? 'sleeping' : 'neutral'} />
           <Text style={[libraryType.section, { color: colors.text }]}>{searching ? 'Nenhum resultado' : entries.length ? 'Obras nos volumes' : 'Estante vazia'}</Text>
           <Text style={[libraryType.body, s.centerText, { color: colors.secondary }]}>{searching ? 'Tente outro termo ou ajuste os filtros.'
-            : entries.length ? 'Abra um volume ou veja todos os arquivos.'
+            : entries.length ? 'Suas obras estão nos volumes. Para ver uma a uma, escolha “Todos os arquivos” nos filtros.'
             : cloudError && userId
             ? 'Adicione um arquivo para ler offline. Quando se conectar, puxe para atualizar a estante.'
             : 'Adicione um PDF, EPUB, CBR ou CBZ para começar.'}</Text>
@@ -651,12 +641,13 @@ function Library() {
         ) : (
           <View style={[s.grid, { gap: cardGap }]}>
             {row.entries.map(({ entry, group }) => <LibraryBookCard key={entry.key} book={entry} width={cardWidth} progress={entry.checkpoint.percent}
-              openLabel="Abrir" selected={selection?.has(entry.key)}
+              openLabel="Abrir" markOffline={mixedShelf} selected={selection?.has(entry.key)}
               read={() => selecting ? toggleSelection(entry.key) : group ? details('series', group.id) : filters.category ? read(entry) : details('work', entry.key)}
               edit={() => group ? details('series', group.id) : setSheet({ kind: 'work', entry })} />)}
           </View>
         )}
       />
+      </MainMenu>
       <LibrarySheets sheet={visibleSheet} onClose={closeSheet} onOpen={setSheet} folders={folders}
         cover={visibleSheet?.kind === 'cloud' ? covers[visibleSheet.book.id] : visibleSheet?.kind === 'local' ? localCovers[visibleSheet.book.uri] : undefined}
         account={guest ? undefined : userId} filters={filters} categories={[...categories].sort(compareChapterTitles)} onFilter={applyFilters}
@@ -703,20 +694,16 @@ function Library() {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  list: { width: '100%', alignSelf: 'center', paddingTop: 4, paddingBottom: 32 },
-  header: { gap: 15, paddingBottom: 14 },
-  toolbar: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
-  tools: { flexDirection: 'row', alignItems: 'center' },
-  avatarButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  avatar: { width: 32, height: 32, borderRadius: 16, overflow: 'hidden', borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  photo: { width: '100%', height: '100%' },
-  group: { gap: 9 },
+  list: { width: '100%', alignSelf: 'center', paddingBottom: 32 },
+  header: { gap: 16, paddingBottom: 14 },
+  toolbar: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  group: { gap: 10 },
   rail: { gap: 10 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   controls: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 },
   activeFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   clearFilters: { minHeight: 44, justifyContent: 'center' },
-  search: { flex: 1, minWidth: 148, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
+  search: { flex: 1, minWidth: 148, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14 },
   input: { flex: 1, minHeight: 44, fontSize: 15, paddingRight: 8 },
   grid: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
   resultsTitle: { marginBottom: 10 },

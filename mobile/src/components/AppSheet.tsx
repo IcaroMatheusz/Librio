@@ -5,8 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 import { LibraryButton, LibraryIconButton, libraryMetrics, libraryType, useLibraryTheme } from '../design/libraryTheme';
 
-export function AppSheet({ title, visible, onClose, onShow, footer, children }: PropsWithChildren<{
+export function AppSheet({ title, visible, onClose, onShow, footer, scroll = true, children }: PropsWithChildren<{
   title: string; visible: boolean; onClose: () => void; onShow?: () => void; footer?: ReactNode;
+  /** Turn off when the content scrolls by itself, such as a list. */
+  scroll?: boolean;
 }>) {
   const { colors } = useLibraryTheme();
   const { width, height } = useWindowDimensions();
@@ -28,7 +30,8 @@ export function AppSheet({ title, visible, onClose, onShow, footer, children }: 
             <Text accessibilityRole="header" style={[libraryType.section, s.flex, { color: colors.text }]}>{title}</Text>
             <LibraryIconButton label="Fechar" icon="x" onPress={onClose} />
           </View>
-          <FormScrollView style={s.scroll} contentContainerStyle={s.content}>{children}</FormScrollView>
+          {scroll ? <FormScrollView style={s.scroll} contentContainerStyle={s.content}>{children}</FormScrollView>
+            : <View style={[s.scroll, s.content]}>{children}</View>}
           {footer && <View style={{ paddingHorizontal: 16, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>{footer}</View>}
         </View>
       </KeyboardAvoidingView>

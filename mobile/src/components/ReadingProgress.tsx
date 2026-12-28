@@ -4,12 +4,13 @@ import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } f
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useLibraryTheme } from '../design/libraryTheme';
+import { PageThumb, type LoadPage } from './PageThumb';
 import { pageAtFraction, pageFraction } from '../lib/pageNavigation';
 
 const inset = 8;
 
-export function ReadingProgress({ page, total, screen, requested, onSelect }: {
-  page: number; total: number; screen?: boolean; requested?: number | null; onSelect: (page: number) => void;
+export function ReadingProgress({ page, total, screen, requested, reversed = false, load, onSelect }: {
+  page: number; total: number; screen?: boolean; requested?: number | null; reversed?: boolean; load?: LoadPage; onSelect: (page: number) => void;
 }) {
   const { colors } = useLibraryTheme();
   const [preview, setPreview] = useState<number | null>(null);
@@ -28,7 +29,8 @@ export function ReadingProgress({ page, total, screen, requested, onSelect }: {
 
   function move(x: number) {
     'worklet';
-    const ratio = Math.max(0, Math.min(1, (x - inset) / Math.max(1, width.value)));
+    const along = Math.max(0, Math.min(1, (x - inset) / Math.max(1, width.value)));
+    const ratio = reversed ? 1 - along : along;
     position.set(ratio);
     const next = 1 + Math.round(ratio * (total - 1));
     if (dragging.value && next !== lastPreview.value) {
@@ -79,7 +81,12 @@ export function ReadingProgress({ page, total, screen, requested, onSelect }: {
   });
   const gesture = useExclusiveGestures(drag, tap);
   const fill = useAnimatedStyle(() => ({ width: `${position.value * 100}%` }));
-  const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: position.value * width.value }] }));
+  const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: (reversed ? 1 - position.value : position.value) * width.value }] }));
+  const bubbleWidth = load ? 104 : 76;
+  const bubble = useAnimatedStyle(() => {
+    const center = inset + (reversed ? 1 - position.value : position.value) * width.value;
+    return { transform: [{ translateX: Math.max(0, Math.min(width.value + inset * 2 - bubbleWidth, center - bubbleWidth / 2)) }] };
+  });
 
   return (
     <GestureDetector gesture={gesture} touchAction="pan-y">
@@ -94,21 +101,25 @@ export function ReadingProgress({ page, total, screen, requested, onSelect }: {
         style={s.touch}>
         <View pointerEvents="none" style={[s.track, { backgroundColor: colors.track }]}
           onLayout={({ nativeEvent }) => { width.set(nativeEvent.layout.width); }}>
-          <Animated.View style={[s.fill, { backgroundColor: colors.accent }, fill]} />
-          {!disabled && <Animated.View style={[s.thumb, { backgroundColor: colors.accent }, thumb]} />}
+          <Animated.View style={[s.fill, { backgroundColor: colors.progress }, reversed && s.fromRight, fill]} />
+          {!disabled && <Animated.View style={[s.thumb, { backgroundColor: colors.progress, borderColor: colors.surface }, thumb]} />}
         </View>
-        {preview !== null && <Text pointerEvents="none" style={[s.preview, { color: colors.text, backgroundColor: colors.raised }]}>
-          {label} {preview} de {total}
-        </Text>}
+        {preview !== null && <Animated.View pointerEvents="none"
+          style={[s.preview, { width: bubbleWidth, backgroundColor: colors.raised, borderColor: colors.controlBorder }, bubble]}>
+          {load && <PageThumb page={preview} width={90} load={load} />}
+          <Text style={[s.previewLabel, { color: colors.text }]}>{label} {preview}</Text>
+        </Animated.View>}
       </View>
     </GestureDetector>
   );
 }
 
 const s = StyleSheet.create({
-  touch: { minHeight: 44, justifyContent: 'flex-end', paddingHorizontal: inset, paddingBottom: 12 },
-  track: { height: 3, borderRadius: 3 },
-  fill: { height: 3, borderRadius: 3 },
-  thumb: { position: 'absolute', top: -5, left: -6.5, width: 13, height: 13, borderRadius: 7 },
-  preview: { position: 'absolute', top: 0, alignSelf: 'center', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  touch: { minHeight: 44, justifyContent: 'flex-end', paddingHorizontal: inset, paddingBottom: 17 },
+  track: { height: 6, borderRadius: 3 },
+  fill: { height: 6, borderRadius: 3 },
+  thumb: { position: 'absolute', top: -8, left: -11, width: 22, height: 22, borderRadius: 11, borderWidth: 3 },
+  fromRight: { alignSelf: 'flex-end' },
+  preview: { position: 'absolute', left: 0, bottom: 46, alignItems: 'center', gap: 4, padding: 6, borderRadius: 12, borderWidth: 1 },
+  previewLabel: { fontSize: 13, lineHeight: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

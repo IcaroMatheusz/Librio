@@ -79,7 +79,7 @@ const s = StyleSheet.create({
   centered: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   shade: { position: 'absolute', inset: 0, backgroundColor: 'rgba(17,18,30,0.28)',
     backgroundImage: 'linear-gradient(0deg, rgba(17,18,30,0.94) 0%, rgba(17,18,30,0.51) 49%, rgba(17,18,30,0.12) 100%)' },
-  hero: { flexDirection: 'row', alignItems: 'flex-end', padding: 16, gap: 14, borderRadius: 13, overflow: 'hidden', minHeight: 214 },
+  hero: { flexDirection: 'row', alignItems: 'flex-end', padding: 16, gap: 16, borderRadius: 18, overflow: 'hidden', minHeight: 236 },
   heroWide: { minHeight: 300, padding: 26, gap: 20 },
   preview: { aspectRatio: 1.8, borderRadius: 10, overflow: 'hidden', justifyContent: 'flex-end' },
   previewCaption: { padding: 12 },

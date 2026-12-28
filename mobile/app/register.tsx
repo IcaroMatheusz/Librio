@@ -5,7 +5,6 @@ import { LibraryButton } from '../src/design/libraryTheme';
 import { requireSupabase } from '../src/lib/supabase';
 import { AuthNotice } from '../src/components/AuthNotice';
 import { authFeedback, invalidEmail, validEmail, type AuthFeedback } from '../src/lib/authFeedback';
-import { wallpapers } from '../src/config/wallpapers';
 
 export default function Register() {
   const [username, setUsername] = useState('');
@@ -45,7 +44,7 @@ export default function Register() {
     }
   }
 
-  return <AccountForm artwork={wallpapers.register} title="Crie sua conta">
+  return <AccountForm wallpaper="register" title="Crie sua conta">
     <AuthNotice feedback={feedback} />
     <FormField label="Nome de Usuário" value={username} autoComplete="name" autoCapitalize="words" placeholder="Digite seu nome de usuário"
       onChangeText={value => { setUsername(value); setFeedback(null); }} />

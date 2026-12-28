@@ -6,7 +6,6 @@ import {
 } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { libraryInk } from '../config/colors';
 
 const maximumScale = 4;
 const zoomThreshold = 1.03;
@@ -160,5 +159,5 @@ export function ZoomableComicPage({ children, aspectRatio, number, width, height
 }
 
 const s = StyleSheet.create({
-  page: { alignSelf: 'center', overflow: 'hidden', backgroundColor: libraryInk.canvas },
+  page: { alignSelf: 'center', overflow: 'hidden' },
 });

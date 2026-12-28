@@ -9,7 +9,7 @@ export type LibraryFilters = {
   offline: boolean;
   sort: 'default' | 'title' | 'recent' | 'progress';
   category: string;
-  grouping: 'all' | 'series' | 'individual';
+  grouping: 'all' | 'series' | 'individual' | 'files';
   showVolumeWorks: boolean;
 };
 export const defaultLibraryFilters: LibraryFilters = { location: 'all', format: 'all', offline: false, sort: 'default', category: '', grouping: 'all', showVolumeWorks: false };

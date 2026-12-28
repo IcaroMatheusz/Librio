@@ -17,6 +17,7 @@ export type VolumeCardModel = {
   chapterCount: number;
   cover?: string;
   coverBook?: EditorialEntry['book'];
+  nextCover?: string;
   progress?: number;
   readAt: number;
   position: number;
@@ -49,6 +50,7 @@ export function volumeCards(volumes: Collection[], entries: ReadonlyMap<string, 
     let available = 0;
     let cover: string | undefined;
     let coverBook: EditorialEntry['book'];
+    let nextCover: string | undefined;
     for (const { work } of collection.members) {
       const entry = entries.get(work);
       const key = entry?.key ?? work;
@@ -57,6 +59,7 @@ export function volumeCards(volumes: Collection[], entries: ReadonlyMap<string, 
       if (!entry) continue;
       available++;
       if (!cover && entry.cover) cover = entry.cover;
+      else if (!nextCover && entry.cover) nextCover = entry.cover;
       if (!coverBook && entry.book?.cover_url) coverBook = entry.book;
       const { checkpoint } = entry;
       total += Number.isFinite(checkpoint.percent) ? Math.min(100, Math.max(0, checkpoint.percent)) : 0;
@@ -64,7 +67,7 @@ export function volumeCards(volumes: Collection[], entries: ReadonlyMap<string, 
       const legacy = !context && checkpoint.volumeId && remotePrefix + checkpoint.volumeId === collection.id;
       if (legacy || (context?.kind === 'volume' && context.id === collection.id)) readAt = Math.max(readAt, checkpoint.lastReadAt ?? 0);
     }
-    return { collection, chapterCount: seen.size, cover: collection.cover || cover, coverBook,
+    return { collection, chapterCount: seen.size, cover: collection.cover || cover, coverBook, nextCover,
       progress: available ? Math.round(total / available) || undefined : undefined, readAt, position };
   });
 }

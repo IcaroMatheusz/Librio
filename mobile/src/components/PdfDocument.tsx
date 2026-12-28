@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, PixelRatio, Platform, StyleSheet, View } from 'react-native';
 import Pdf, { type PdfRef } from 'react-native-pdf';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { libraryInk, useLibraryTheme } from '../design/libraryTheme';
+import { useReaderSettings } from './ReaderSettings';
+import { backdrops } from '../lib/readerLook';
+import { useLibraryTheme } from '../design/libraryTheme';
 import { pageTransition, pageTransitionMs, type PageCommand } from '../lib/pageNavigation';
 import { positionInChapter, type ChapterDirection } from '../lib/chapterNavigation';
 
@@ -27,6 +29,7 @@ export default function PdfReader(props: PdfReaderProps) {
 
 function PdfDocument({ uri, initialProgress, initialPage, readingMode, command, fade, slide, onPage, onTap, onError }: PdfReaderProps) {
   const { colors } = useLibraryTheme();
+  const { look } = useReaderSettings();
   const pdf = useRef<PdfRef>(null);
   const source = useMemo(() => ({ uri }), [uri]);
   const start = useRef({ page: initialPage, progress: initialProgress });
@@ -72,7 +75,7 @@ function PdfDocument({ uri, initialProgress, initialPage, readingMode, command, 
       <Pdf
         ref={pdf}
         source={source}
-        style={styles.pdf}
+        style={[styles.pdf, { backgroundColor: backdrops[look.backdrop] }]}
         trustAllCerts={false}
         enableDoubleTapZoom
         minScale={1}
@@ -111,6 +114,5 @@ function PdfDocument({ uri, initialProgress, initialPage, readingMode, command, 
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: libraryInk.canvas },
-  pdf: { flex: 1, backgroundColor: libraryInk.canvas },
+  root: { flex: 1 }, pdf: { flex: 1 },
 });

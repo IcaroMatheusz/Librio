@@ -8,7 +8,6 @@ import { AppSheet } from '../src/components/AppSheet';
 import { ShelfLoading } from '../src/components/ShelfAccess';
 import { useShelfSession } from '../src/lib/useShelfSession';
 import { LibraryButton, libraryType, useLibraryTheme } from '../src/design/libraryTheme';
-import { wallpapers } from '../src/config/wallpapers';
 import { AuthNotice } from '../src/components/AuthNotice';
 import { authFeedback, invalidEmail, validEmail, type AuthFeedback } from '../src/lib/authFeedback';
 
@@ -76,7 +75,7 @@ export default function SignIn() {
   if (session.status === 'loading') return <ShelfLoading />;
   if (session.status === 'account') return <Redirect href="/library" />;
   return (
-    <AccountForm artwork={wallpapers.login} focalPoint={0.5} title="Entrar no Librio">
+    <AccountForm wallpaper="login" title="Entrar no Librio">
       <AuthNotice feedback={error} />
       <FormField label="E-mail" autoCapitalize="none" keyboardType="email-address" autoComplete="email" value={email}
         onChangeText={value => { setEmail(value); setError(null); }} placeholder="voce@email.com" />

@@ -3,7 +3,6 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useLibraryTheme } from '../design/libraryTheme';
-import { libraryInk } from '../config/colors';
 import type { ChapterDirection } from '../lib/chapterNavigation';
 import { pageTransition, pageTransitionMs, residentPages, type PageCommand } from '../lib/pageNavigation';
 import { ZoomableComicPage } from './ZoomableComicPage';
@@ -162,6 +161,6 @@ function PageLayer({ children, phase, page, progress, animationId, id, width, di
 }
 
 const s = StyleSheet.create({
-  viewport: { flex: 1, overflow: 'hidden', backgroundColor: libraryInk.canvas },
+  viewport: { flex: 1, overflow: 'hidden' },
   pending: { position: 'absolute', zIndex: 3, right: 16, top: '35%', borderRadius: 20, padding: 8 },
 });
