@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   CloudUpload,
   FilePlus2,
@@ -35,6 +35,9 @@ import { useShelf } from "../../shelf/shelfContext";
 import type { ShelfEntry } from "../../shelf/shelfData";
 import { Button, EmptyState, IconButton, Menu, Notice, Segmented, Select, Switch } from "../../ui/controls";
 import { anchorBelow, buttonClass, type MenuAnchor } from "../../ui/styles";
+
+// Só o site tem o banner; o app instalado nem leva esse arquivo.
+const Welcome = import.meta.env.VITE_ELECTRON_BUILD ? undefined : lazy(() => import("../../components/site/Welcome"));
 
 type Density = "comfortable" | "auto" | "compact";
 const densities: Record<Density, string> = { comfortable: "188px", auto: "148px", compact: "112px" };
@@ -207,6 +210,11 @@ export default function LibraryPage() {
         </EmptyState>
       ) : (
         <>
+          {Welcome && !desktop && !narrowed && !selecting && (
+            <Suspense fallback={<div className="mt-13 mb-5 h-52 rounded-2xl bg-surface" />}>
+              <Welcome />
+            </Suspense>
+          )}
           {!narrowed && !selecting && <ContinueReading />}
 
           {volumes.length > 0 && !selecting && reading === "all" && activeFilters === 0 && (

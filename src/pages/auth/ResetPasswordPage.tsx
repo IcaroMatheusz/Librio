@@ -9,6 +9,7 @@ import { useAuth } from "../../contexts/useAuth";
 import { updatePassword } from "../../services/authService";
 import { Button, Notice } from "../../ui/controls";
 import { buttonClass } from "../../ui/styles";
+import { loginPath } from "./loginPath";
 
 export default function ResetPasswordPage() {
   const { isLoading, isRecovering, finishRecovery } = useAuth();
@@ -43,7 +44,7 @@ export default function ResetPasswordPage() {
         <p className="text-sm leading-relaxed text-soft">
           {done ? "Entre com a nova senha neste e nos seus outros aparelhos." : "Ele pode ter expirado ou já ter sido usado. Peça outro em “Esqueci minha senha”."}
         </p>
-        <Link to="/" className={`${buttonClass("primary")} mt-6`}>
+        <Link to={loginPath} className={`${buttonClass("primary")} mt-6`}>
           Ir para a entrada
         </Link>
       </AuthLayout>

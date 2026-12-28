@@ -7,6 +7,7 @@ import { PasswordField } from "../../components/auth/PasswordField";
 import { useAuth } from "../../contexts/useAuth";
 import { Button, Field, Notice } from "../../ui/controls";
 import { errorText } from "../../ui/toastContext";
+import { loginPath } from "./loginPath";
 
 export default function RegisterPage() {
   const { signUp, initializationError } = useAuth();
@@ -36,7 +37,7 @@ export default function RegisterPage() {
   const footer = (
     <>
       Já tem uma conta?{" "}
-      <Link to="/" className="rounded font-semibold text-accent-text hover:underline">
+      <Link to={loginPath} className="rounded font-semibold text-accent-text hover:underline">
         Entre aqui
       </Link>
     </>

@@ -4,40 +4,14 @@ import { Download, Smartphone } from "lucide-react";
 import bleach from "../../assets/bleach.png";
 import harryPotter from "../../assets/harrypotter.png";
 import spawn from "../../assets/spawn.webp";
+import { latestRelease, RELEASES_URL, type Release } from "../../services/releases";
 import { buttonClass } from "../../ui/styles";
-
-const LATEST_RELEASE_API = "https://api.github.com/repos/IcaroMatheusz/Librio/releases/latest";
-const RELEASES_URL = "https://github.com/IcaroMatheusz/Librio/releases/latest";
 
 const CHARACTERS = [
   { image: spawn, name: "Spawn lendo" },
   { image: bleach, name: "Ichigo e Rukia" },
   { image: harryPotter, name: "Harry Potter" },
 ] as const;
-
-interface Release {
-  version: string;
-  desktop?: string;
-  android?: string;
-}
-
-async function latestRelease(signal: AbortSignal): Promise<Release> {
-  const response = await fetch(LATEST_RELEASE_API, {
-    headers: { Accept: "application/vnd.github+json" },
-    signal,
-  });
-  if (!response.ok) throw new Error(`GitHub respondeu com HTTP ${response.status}.`);
-  const data = (await response.json()) as {
-    tag_name?: string;
-    assets?: { name: string; browser_download_url: string }[];
-  };
-  const find = (test: RegExp) => data.assets?.find(({ name }) => test.test(name))?.browser_download_url;
-  return {
-    version: (data.tag_name ?? "").replace(/^v/, ""),
-    desktop: find(/setup.*\.exe$/i),
-    android: find(/^librio-android\.apk$/i),
-  };
-}
 
 export default function DownloadPage() {
   const [release, setRelease] = useState<Release>();

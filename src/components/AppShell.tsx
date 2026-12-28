@@ -24,10 +24,11 @@ import { useShelfActions } from "../shelf/actionsContext";
 import { ShelfActionsProvider } from "../shelf/ShelfActionsProvider";
 import { useShelf } from "../shelf/shelfContext";
 import { IconButton, Menu } from "../ui/controls";
-import { type MenuAnchor } from "../ui/styles";
+import { anchorBelow, type MenuAnchor } from "../ui/styles";
 import { useAppTheme } from "../ui/theme";
 import { errorText, useToast } from "../ui/toastContext";
-import { BrandLogo, BrandSymbol } from "./Brand";
+import { loginPath } from "../pages/auth/loginPath";
+import { BrandLogo } from "./Brand";
 import { StorageMeter } from "./StorageMeter";
 import { Wizard } from "./Wizard";
 
@@ -61,7 +62,7 @@ function Frame() {
 
   return (
     <div
-      className="flex h-[calc(100dvh-var(--titlebar))] flex-col md:flex-row"
+      className={`flex h-[calc(100dvh-var(--titlebar))] flex-col ${desktop ? "md:flex-row" : ""}`}
       onDragEnter={(event) => {
         if (!hasFiles(event)) return;
         depth.current += 1;
@@ -82,7 +83,7 @@ function Frame() {
       }}
     >
       <Sidebar />
-      <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto" id="conteudo">
+      <main ref={main} className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${desktop ? "" : "max-sm:mb-18"}`} id="conteudo">
         <Outlet />
       </main>
       {dropping && (
@@ -131,14 +132,116 @@ function Sidebar() {
       active ? "bg-tint text-accent-text" : "text-soft hover:bg-hover hover:text-ink"
     }`;
 
+  const accountMenu = menu && (
+    <Menu
+      label="Conta e preferências"
+      anchor={menu}
+      onClose={() => setMenu(undefined)}
+      items={
+        isGuest
+          ? [
+              {
+                label: "Entrar ou criar conta",
+                icon: LogIn,
+                onSelect: () => {
+                  leaveGuest();
+                  navigate(loginPath);
+                },
+              },
+            ]
+          : [
+              { label: "Perfil e segurança", icon: Settings, onSelect: () => navigate("/profile") },
+              {
+                label: shelf.refreshing ? "Atualizando…" : "Atualizar da nuvem",
+                icon: RefreshCw,
+                disabled: shelf.refreshing,
+                onSelect: () => void shelf.refresh(),
+              },
+              {
+                label: shelf.sync ? "Parar de sincronizar a leitura" : "Sincronizar a leitura",
+                icon: shelf.sync ? CloudOff : Plus,
+                onSelect: () =>
+                  void shelf.setSync(!shelf.sync).then(() =>
+                    notify({
+                      text: shelf.sync
+                        ? "Sua posição passa a ficar só neste aparelho."
+                        : "Sua posição será compartilhada com o celular.",
+                    }),
+                  ),
+              },
+              {
+                label: "Sair da conta",
+                icon: LogOut,
+                danger: true,
+                separated: true,
+                onSelect: () =>
+                  void signOut().catch((error: unknown) => notify({ text: errorText(error), tone: "error" })),
+              },
+            ]
+      }
+    />
+  );
+
+  if (!desktop) {
+    const tab = (active: boolean) =>
+      `flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-4 text-sm font-semibold transition-colors duration-150 max-sm:min-h-14 max-sm:flex-1 max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:text-xs ${
+        active ? "bg-tint text-accent-text" : "text-soft hover:bg-hover hover:text-ink"
+      }`;
+    return (
+      <>
+        <header className="flex shrink-0 items-center gap-2 border-b border-line bg-desk px-4 py-2.5 sm:px-7">
+          <NavLink to="/library" className="mr-auto rounded-lg sm:mr-5">
+            <BrandLogo className="h-11 w-auto" />
+          </NavLink>
+          <NavLink to="/download" className={({ isActive }) => `${tab(isActive)} max-sm:hidden sm:order-1`}>
+            <Smartphone aria-hidden="true" size={19} />
+            <span className="max-lg:sr-only">Baixar o app</span>
+          </NavLink>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-label={`Conta e preferências de ${name}`}
+            onClick={(event) => setMenu(anchorBelow(event.currentTarget))}
+            className="flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-lg px-3 text-sm font-semibold text-soft transition-colors duration-150 hover:bg-hover hover:text-ink sm:order-2"
+          >
+            {known?.photo ? (
+              <img src={known.photo} alt="" className="size-6 shrink-0 rounded-full object-cover" />
+            ) : (
+              <UserRound aria-hidden="true" size={19} className="shrink-0" />
+            )}
+            <span className="max-w-36 truncate max-lg:sr-only">{name}</span>
+          </button>
+          <span className="sm:order-3">
+            <IconButton
+              label={theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
+              icon={theme === "dark" ? Sun : Moon}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            />
+          </span>
+          <nav
+            aria-label="Principal"
+            className="flex gap-1 sm:mr-auto max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:border-line max-sm:bg-desk max-sm:px-3 max-sm:pt-1.5 max-sm:pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+          >
+            {destinations.map(({ to, label, icon: Icon, also }) => (
+              <NavLink key={to} to={to} className={({ isActive }) => tab(isActive || Boolean(also?.test(pathname)))}>
+                <Icon aria-hidden="true" size={19} />
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+          {accountMenu}
+        </header>
+        {isOffline && (
+          <p role="status" className="shrink-0 bg-tint px-4 py-2 text-center text-sm text-soft">
+            Sem conexão. Volte à internet para abrir o que está na nuvem.
+          </p>
+        )}
+      </>
+    );
+  }
+
   return (
     <aside className="flex shrink-0 items-center gap-1 bg-desk px-3 py-2 md:w-[4.5rem] md:flex-col md:items-stretch md:py-4 lg:w-56">
-      {!desktop && (
-        <NavLink to="/library" aria-label="Librio" className="mr-2 flex items-center gap-2.5 md:mx-0 md:mb-5 md:justify-center lg:justify-start lg:px-2">
-          <BrandSymbol className="size-9.5 lg:hidden" />
-          <BrandLogo className="h-10 w-auto max-lg:hidden" />
-        </NavLink>
-      )}
       <nav aria-label="Principal" className="flex flex-1 gap-1 md:flex-none md:flex-col">
         {destinations.map(({ to, label, icon: Icon, also }) => (
           <NavLink key={to} to={to} title={label} className={({ isActive }) => link(isActive || Boolean(also?.test(pathname)))}>
@@ -184,55 +287,7 @@ function Sidebar() {
           />
         </div>
       </div>
-      {menu && (
-        <Menu
-          label="Conta e preferências"
-          anchor={menu}
-          onClose={() => setMenu(undefined)}
-          items={
-            isGuest
-              ? [
-                  {
-                    label: "Entrar ou criar conta",
-                    icon: LogIn,
-                    onSelect: () => {
-                      leaveGuest();
-                      navigate("/");
-                    },
-                  },
-                ]
-              : [
-                  { label: "Perfil e segurança", icon: Settings, onSelect: () => navigate("/profile") },
-                  {
-                    label: shelf.refreshing ? "Atualizando…" : "Atualizar da nuvem",
-                    icon: RefreshCw,
-                    disabled: shelf.refreshing,
-                    onSelect: () => void shelf.refresh(),
-                  },
-                  {
-                    label: shelf.sync ? "Parar de sincronizar a leitura" : "Sincronizar a leitura",
-                    icon: shelf.sync ? CloudOff : Plus,
-                    onSelect: () =>
-                      void shelf.setSync(!shelf.sync).then(() =>
-                        notify({
-                          text: shelf.sync
-                            ? "Sua posição passa a ficar só neste aparelho."
-                            : "Sua posição será compartilhada com o celular.",
-                        }),
-                      ),
-                  },
-                  {
-                    label: "Sair da conta",
-                    icon: LogOut,
-                    danger: true,
-                    separated: true,
-                    onSelect: () =>
-                      void signOut().catch((error: unknown) => notify({ text: errorText(error), tone: "error" })),
-                  },
-                ]
-          }
-        />
-      )}
+      {accountMenu}
     </aside>
   );
 }

@@ -1,6 +1,7 @@
 import { Navigate, Outlet } from "react-router-dom";
 
 import { useAuth } from "../contexts/useAuth";
+import { loginPath } from "../pages/auth/loginPath";
 import { Button, EmptyState } from "../ui/controls";
 import { errorText, useToast } from "../ui/toastContext";
 import { Loading } from "./Loading";
@@ -11,7 +12,7 @@ export function ProtectedRoute() {
 
   if (isLoading) return <Loading />;
   if (isRecovering) return <Navigate to="/reset-password" replace />;
-  if (!accountId && !isGuest) return <Navigate to="/" replace />;
+  if (!accountId && !isGuest) return <Navigate to={loginPath} replace />;
   if (initializationError && !isGuest) {
     return (
       <main className="flex h-[calc(100dvh-var(--titlebar))] items-center justify-center">

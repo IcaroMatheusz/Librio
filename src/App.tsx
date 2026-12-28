@@ -11,6 +11,7 @@ import { useAuth } from "./contexts/useAuth";
 import Login from "./pages/auth/LoginPage";
 import Register from "./pages/auth/RegisterPage";
 import ResetPassword from "./pages/auth/ResetPasswordPage";
+import { loginPath } from "./pages/auth/loginPath";
 import ErrorScreen from "./pages/error/ErrorScreen";
 import Details from "./pages/library/DetailsPage";
 import Library from "./pages/library/LibraryPage";
@@ -23,7 +24,12 @@ const Read = lazy(() => import("./pages/reader/ReadPage"));
 const Statistics = lazy(() => import("./pages/stats/StatisticsPage"));
 const Profile = lazy(() => import("./pages/profile/ProfilePage"));
 const Upload = lazy(() => import("./pages/library/UploadPage"));
-const Download = lazy(() => import("./pages/download/DownloadPage"));
+// A apresentação é só do site: o app instalado abre direto na entrada e nem leva esses arquivos.
+const Download =
+  import.meta.env.VITE_ELECTRON_BUILD || window.librioDesktop
+    ? lazy(() => import("./pages/download/DownloadPage"))
+    : lazy(() => import("./pages/download/SiteDownload"));
+const Landing = import.meta.env.VITE_ELECTRON_BUILD ? undefined : lazy(() => import("./pages/landing/LandingPage"));
 
 function LegacyReader({ prefix }: { prefix: "cloud" | "device" }) {
   const { bookId = "" } = useParams();
@@ -54,6 +60,7 @@ function OpenRequests() {
 
 export default function App() {
   const Router = window.librioDesktop ? HashRouter : BrowserRouter;
+  const landing = Landing && !window.librioDesktop;
   return (
     <DesktopUpdateProvider>
       <AuthProvider>
@@ -64,8 +71,9 @@ export default function App() {
               <OpenRequests />
               <Suspense fallback={<Loading />}>
                 <Routes>
+                  {landing && <Route path="/" element={<Landing />} />}
                   <Route element={<PublicOnlyRoute />}>
-                    <Route path="/" element={<Login />} />
+                    <Route path={loginPath} element={<Login />} />
                     <Route path="/register" element={<Register />} />
                   </Route>
                   <Route path="/reset-password" element={<ResetPassword />} />
