@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Lucide } from '@react-native-vector-icons/lucide';
 import { AppSheet } from './AppSheet';
 import { useLibraryTheme } from '../design/libraryTheme';
 import type { ReaderPage } from '../lib/reader';
@@ -45,10 +46,11 @@ export function PageGrid({ page, total, visible, load, onPick, onClose }: {
       getItemLayout={(_, index) => ({ index, length: rowHeight, offset: rowHeight * index })}
       renderItem={({ item }) => {
         const current = item === page;
-        return <Pressable accessibilityRole="button" accessibilityLabel={`Ir para a página ${item}`} accessibilityState={{ selected: current }}
+        return <Pressable accessibilityRole="button" accessibilityLabel={`Ir para a página ${item}${item < page ? ', já lida' : ''}`} accessibilityState={{ selected: current }}
           onPress={() => onPick(item)}
           style={({ pressed }) => [s.tile, { width, height: rowHeight - gap }, current && { backgroundColor: colors.accentSoft, borderColor: colors.accent }, pressed && s.pressed]}>
-          <PageThumb page={item} width={width - 12} load={load} />
+          <View style={item < page && s.read}><PageThumb page={item} width={width - 12} load={load} /></View>
+          {item < page && <View style={[s.check, { backgroundColor: colors.accent }]}><Lucide name="check" size={12} color="#fff" accessible={false} /></View>}
           <Text style={[s.number, { color: current ? colors.accent : colors.secondary }]}>{item}</Text>
         </Pressable>;
       }} />
@@ -60,4 +62,6 @@ const s = StyleSheet.create({
   tile: { alignItems: 'center', gap: 6, padding: 5, marginBottom: gap, borderRadius: 12, borderWidth: 1, borderColor: 'transparent' },
   number: { fontSize: 13, lineHeight: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
   pressed: { opacity: 0.75 },
+  read: { opacity: 0.55 },
+  check: { position: 'absolute', top: 10, right: 10, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 });

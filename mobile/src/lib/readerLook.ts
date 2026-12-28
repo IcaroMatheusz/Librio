@@ -1,4 +1,5 @@
 import { isProgressView, type ProgressView } from './progressViews';
+import { isReadingAlign, isReadingMargin, isReadingTheme, type ReadingAlign, type ReadingMargin, type ReadingTheme } from './readingThemes';
 import { isTapLayout, type TapLayout } from './tapZones';
 
 // The same choices the desktop reader offers.
@@ -30,6 +31,8 @@ export type ReaderLook = {
   dim: number;
   /** Auto scroll speed in the scroll mode, in points per second. */
   scrollSpeed: number;
+  /** Book page colors; "app" follows the app's light or dark. */
+  readingTheme: ReadingTheme; readingMargin: ReadingMargin; readingAlign: ReadingAlign;
 };
 
 function within(value: unknown, min: number, max: number, fallback: number) {
@@ -41,6 +44,9 @@ export function normalizeLook(input?: Partial<ReaderLook> | null): ReaderLook {
     typeof value === 'string' && Object.hasOwn(options, value) ? value as keyof T : fallback;
   const layout = input?.tapLayout;
   const view = input?.progressView;
+  const theme = input?.readingTheme;
+  const margin = input?.readingMargin;
+  const align = input?.readingAlign;
   return { backdrop: pick(backdrops, input?.backdrop, 'ink'), family: pick(textFamilies, input?.family, 'serif'),
     leading: pick(textLeadings, input?.leading, 'normal'),
     balloons: input?.balloons === true, balloonSize: pick(balloonScales, input?.balloonSize, 'medium'),
@@ -48,5 +54,7 @@ export function normalizeLook(input?: Partial<ReaderLook> | null): ReaderLook {
     tapLayout: isTapLayout(layout) ? layout : 'sides', tapInverted: input?.tapInverted === true,
     progressView: isProgressView(view) ? view : 'time',
     autoHide: input?.autoHide !== false, betweenChapters: input?.betweenChapters !== false,
-    dim: within(input?.dim, 0, maxDim, 0), scrollSpeed: within(input?.scrollSpeed, scrollSpeeds.min, scrollSpeeds.max, 60) };
+    dim: within(input?.dim, 0, maxDim, 0), scrollSpeed: within(input?.scrollSpeed, scrollSpeeds.min, scrollSpeeds.max, 60),
+    readingTheme: isReadingTheme(theme) ? theme : 'app', readingMargin: isReadingMargin(margin) ? margin : 'normal',
+    readingAlign: isReadingAlign(align) ? align : 'start' };
 }

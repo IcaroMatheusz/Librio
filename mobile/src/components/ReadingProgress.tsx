@@ -9,8 +9,10 @@ import { pageAtFraction, pageFraction } from '../lib/pageNavigation';
 
 const inset = 8;
 
-export function ReadingProgress({ page, total, screen, requested, reversed = false, load, onSelect }: {
-  page: number; total: number; screen?: boolean; requested?: number | null; reversed?: boolean; load?: LoadPage; onSelect: (page: number) => void;
+export function ReadingProgress({ page, total, screen, requested, reversed = false, load, marks, onSelect }: {
+  page: number; total: number; screen?: boolean; requested?: number | null; reversed?: boolean; load?: LoadPage;
+  /** Chapter starts, as fractions of the bar, drawn as small marks. */
+  marks?: readonly number[]; onSelect: (page: number) => void;
 }) {
   const { colors } = useLibraryTheme();
   const [preview, setPreview] = useState<number | null>(null);
@@ -102,6 +104,7 @@ export function ReadingProgress({ page, total, screen, requested, reversed = fal
         <View pointerEvents="none" style={[s.track, { backgroundColor: colors.track }]}
           onLayout={({ nativeEvent }) => { width.set(nativeEvent.layout.width); }}>
           <Animated.View style={[s.fill, { backgroundColor: colors.progress }, reversed && s.fromRight, fill]} />
+          {marks?.map((mark) => <View key={mark} style={[s.mark, { left: `${(reversed ? 1 - mark : mark) * 100}%`, backgroundColor: colors.text }]} />)}
           {!disabled && <Animated.View style={[s.thumb, { backgroundColor: colors.progress, borderColor: colors.surface }, thumb]} />}
         </View>
         {preview !== null && <Animated.View pointerEvents="none"
@@ -120,6 +123,7 @@ const s = StyleSheet.create({
   fill: { height: 6, borderRadius: 3 },
   thumb: { position: 'absolute', top: -8, left: -11, width: 22, height: 22, borderRadius: 11, borderWidth: 3 },
   fromRight: { alignSelf: 'flex-end' },
+  mark: { position: 'absolute', top: -3, width: 2, height: 12, marginLeft: -1, borderRadius: 1, opacity: 0.55 },
   preview: { position: 'absolute', left: 0, bottom: 46, alignItems: 'center', gap: 4, padding: 6, borderRadius: 12, borderWidth: 1 },
   previewLabel: { fontSize: 13, lineHeight: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

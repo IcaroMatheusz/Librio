@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { LibraryButton, libraryType, themedStyles, useLibraryTheme, type LibraryIcon } from '../../src/design/libraryTheme';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AppState, BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -33,6 +33,7 @@ import { tapAction, tapLayoutLabels, tapLayouts } from '../../src/lib/tapZones';
 import { nextView, progressLabel, shownView, type ProgressFacts } from '../../src/lib/progressViews';
 import { ChapterEnd, ReturnSpot, TapZonesOverlay } from '../../src/components/ReaderExtras';
 import { useZonePreview } from '../../src/lib/useZonePreview';
+import { readingThemeLabels, readingThemeList, readingThemes, readingWidths } from '../../src/lib/readingThemes';
 import { canFindBalloons } from '../../src/lib/balloons';
 import { usePdfPages } from '../../src/lib/pdfPages';
 import { PagePicker } from '../../src/components/PagePicker';
@@ -167,6 +168,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const [percent, setPercent] = useState(0);
   const [epubStats, setEpubStats] = useState({ words: 0, screens: 1, screen: 1 });
   const [epubLocation, setEpubLocation] = useState<number>();
+  /** Where each chapter starts, as fractions of the book, for the marks on the bar. */
+  const [epubMarks, setEpubMarks] = useState<number[]>([]);
   const [chapters, setChapters] = useState<Chapters>({ index: -1, count: 0 });
   /** Page or screen a jump came from, to go back to it. */
   const [origin, setOrigin] = useState<{ at: number; left: boolean } | null>(null);
@@ -495,6 +498,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
         && Number.isSafeInteger(message.screens) && message.screens > 0
         && Number.isSafeInteger(message.screen) && message.screen > 0 && message.screen <= message.screens
         && Number.isSafeInteger(message.words) && message.words >= 0) {
+        if (Array.isArray(message.marks)) {
+          const marks = (message.marks as unknown[]).filter((mark): mark is number => typeof mark === 'number' && mark > 0 && mark < 1).slice(0, 400);
+          setEpubMarks((current) => current.length === marks.length && current.every((mark, index) => Math.abs(mark - marks[index]) < 0.001) ? current : marks);
+        }
         setEpubStats((current) => current.screens === message.screens && current.screen === message.screen && current.words === message.words
           ? current : { words: message.words, screens: message.screens, screen: message.screen });
         const progress = Math.min(100, Math.max(0, message.progress));
@@ -629,6 +636,12 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   }, []);
 
   useEffect(() => {
+    if (!epubReady) return;
+    const palette = look.readingTheme === 'app' ? null : readingThemes[look.readingTheme];
+    epub.current?.injectJavaScript(`window.LibrioReadingLook?.(${JSON.stringify(palette)},${readingWidths[look.readingMargin]},${JSON.stringify(look.readingAlign)});true;`);
+  }, [epubReady, look.readingAlign, look.readingMargin, look.readingTheme]);
+
+  useEffect(() => {
     if (epubReady) epub.current?.injectJavaScript(`window.LibrioTextStyle?.(${JSON.stringify(textFamilies[look.family])},${textLeadings[look.leading]});true;`);
   }, [epubReady, look.family, look.leading]);
 
@@ -643,7 +656,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     setLook({ balloons: !guided });
     if (!guided && mode === 'vertical') changeMode('page');
   }
-  const backdrop = textMode ? colors.background : backdrops[look.backdrop];
+  const backdrop = textMode ? (look.readingTheme === 'app' ? colors.background : readingThemes[look.readingTheme].background) : backdrops[look.backdrop];
   const modePicker = <SegmentControl label="Modo de leitura" stretch value={mode} options={modes} onChange={changeMode} />;
   const balloonSettings = guided && <View style={{ gap: 4 }}>
     <Text style={s.meta}>Tamanho dos balões</Text>
@@ -770,7 +783,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
             {needsComicLayout && <Text style={s.meta} accessibilityLiveRegion="polite">Preparando a rolagem…</Text>}
             <View style={short && s.grow}>
             <ReadingProgress page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total}
-              screen={textMode} reversed={!textMode && mode === 'manga'} load={loadPage} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage} />
+              screen={textMode} reversed={!textMode && mode === 'manga'} load={loadPage} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage}
+              marks={textMode ? epubMarks : undefined} />
             </View>
             {/* In manga the next page is on the left, so the buttons trade places with it. */}
             <View style={[s.dockRow, short && s.dockRowShort, !textMode && mode === 'manga' && s.dockRowManga]}>
@@ -817,6 +831,28 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
               options={[{ value: 'serif', label: 'Serifada' }, { value: 'sans', label: 'Sem serifa' }]} />
             <Choice label="Entrelinha" value={look.leading} onChange={(leading) => setLook({ leading })}
               options={[{ value: 'compact', label: 'Compacta' }, { value: 'normal', label: 'Normal' }, { value: 'wide', label: 'Ampla' }]} />
+            <View style={{ gap: 6 }}>
+              <Text style={[libraryType.label, { color: colors.secondary }]}>Tema da página</Text>
+              <View accessibilityRole="radiogroup" accessibilityLabel="Tema da página" style={s.themes}>
+                {readingThemeList.map((value) => {
+                  const palette = value === 'app' ? undefined : readingThemes[value];
+                  const selected = look.readingTheme === value;
+                  return <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => setLook({ readingTheme: value })}
+                    style={[s.theme, { backgroundColor: palette?.background ?? colors.inset, borderColor: selected ? colors.accent : colors.controlBorder },
+                      selected && s.themeSelected]}>
+                    <Text style={[libraryType.label, { color: palette?.heading ?? colors.text }]}>{readingThemeLabels[value]}</Text>
+                  </Pressable>;
+                })}
+              </View>
+            </View>
+            <Choice label="Margens" value={look.readingMargin} onChange={(readingMargin) => setLook({ readingMargin })}
+              options={[{ value: 'small', label: 'Estreitas' }, { value: 'normal', label: 'Normais' }, { value: 'large', label: 'Largas' }]} />
+            <Choice label="Alinhamento" value={look.readingAlign} onChange={(readingAlign) => setLook({ readingAlign })}
+              options={[{ value: 'start', label: 'À esquerda' }, { value: 'justify', label: 'Justificado' }]} />
+            <LibraryButton label="Voltar ao padrão" icon="rotate-ccw" variant="quiet" onPress={() => {
+              setLook({ family: 'serif', leading: 'normal', readingTheme: 'app', readingMargin: 'normal', readingAlign: 'start' });
+              resizeText(1 - fontScale);
+            }} />
           </> : <>
             <Choice label="Troca de página" value={slidePreference ? 'slide' : fadePreference ? 'fade' : 'none'}
               onChange={(value) => { setSlide(value === 'slide'); setFade(value === 'fade'); }}
@@ -875,6 +911,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   chapterActions: { flexDirection: 'row', gap: 8, paddingTop: 10, paddingHorizontal: 8 },
   grow: { flex: 1 },
   correct: { backgroundColor: colors.inset, borderRadius: 14 },
+  themes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  theme: { flexBasis: '30%', flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, paddingHorizontal: 6 },
+  themeSelected: { borderWidth: 2 },
   messageLayer: { ...StyleSheet.absoluteFill, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 24 },
   message: { gap: 12, width: '100%', maxWidth: 420, alignItems: 'center', paddingVertical: 18 },
   messageTitle: { color: colors.text, fontSize: 25, fontWeight: '800', textAlign: 'center' },

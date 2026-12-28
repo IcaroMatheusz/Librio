@@ -83,3 +83,16 @@ test('preferências antigas do leitor ganham os padrões novos', () => {
   assert.equal(normalizeLook({ scrollSpeed: 1 }).scrollSpeed, 60);
   assert.equal(normalizeLook({ balloonShade: false, tapLayout: 'l' }).tapLayout, 'l');
 });
+
+test('temas de leitura têm cores para todos os temas listados e caem no do app', () => {
+  const { readingThemeList, readingThemes, readingWidths } = loadSource('readingThemes.ts');
+  for (const theme of readingThemeList) {
+    if (theme === 'app') continue;
+    for (const key of ['background', 'text', 'heading', 'muted']) assert.match(readingThemes[theme][key], /^#[0-9A-F]{6}$/i);
+  }
+  assert.ok(readingWidths.small > readingWidths.normal && readingWidths.normal > readingWidths.large);
+  const { normalizeLook } = loadSource('readerLook.ts');
+  assert.equal(normalizeLook({}).readingTheme, 'app');
+  assert.equal(normalizeLook({ readingTheme: 'breu', readingAlign: 'justify' }).readingTheme, 'breu');
+  assert.equal(normalizeLook({ readingMargin: 'enorme' }).readingMargin, 'normal');
+});
