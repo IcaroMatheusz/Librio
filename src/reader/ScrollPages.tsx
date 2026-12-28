@@ -8,6 +8,8 @@ const GAP = 6;
 export interface ScrollPagesHandle {
   goTo: (page: number) => void;
   scrollBy: (amount: number) => void;
+  /** A área que rola, para a rolagem automática. */
+  element: () => HTMLDivElement | null;
 }
 
 interface ScrollPagesProps {
@@ -79,6 +81,7 @@ export function ScrollPages({ source, page, view, columnWidth, onPage, onTap, en
     scrollBy(amount) {
       container.current?.scrollBy({ top: amount, behavior: "smooth" });
     },
+    element: () => container.current,
   }));
 
   useEffect(() => container.current?.focus({ preventScroll: true }), []);

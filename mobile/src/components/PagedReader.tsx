@@ -20,7 +20,7 @@ type Props = {
   count: number; initialPage: number; command: PageCommand | null; manga: boolean;
   fade: boolean; slide: boolean;
   onPage: (page: number, total: number) => void;
-  onTap: (x: number, width: number) => void;
+  onTap: (x: number, width: number, y?: number, height?: number) => void;
   onStep: (direction: ChapterDirection) => void;
   onError: () => void;
   renderPage: (content: PageContent) => ReactNode;

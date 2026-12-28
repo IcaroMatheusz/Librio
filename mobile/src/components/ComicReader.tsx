@@ -23,10 +23,12 @@ type Props = {
   hasPrevious: boolean;
   hasNext: boolean;
   onPage: (page: number, count: number) => void;
-  onTap: (x: number, width: number) => void;
+  onTap: (x: number, width: number, y?: number, height?: number) => void;
   onChapter: (direction: ChapterDirection) => void;
   onStep: (direction: ChapterDirection) => void;
   onError: () => void;
+  /** Auto scroll in the scroll mode. A drag pauses it, the end of the work stops it. */
+  autoScroll?: { playing: boolean; speed: number; onStop: () => void };
 };
 
 type Item = { image: ReaderPage; number: number } | { direction: ChapterDirection };
@@ -107,7 +109,7 @@ function ContinuousComic(props: Props) {
   );
 }
 
-function ComicList({ pages, page, pending, command, fade, slide, hasPrevious, hasNext, onPage, onTap, onChapter, onError, width, height }: Props & { width: number; height: number }) {
+function ComicList({ pages, page, pending, command, fade, slide, hasPrevious, hasNext, onPage, onTap, onChapter, onError, autoScroll, width, height }: Props & { width: number; height: number }) {
   const { colors } = useLibraryTheme();
   const list = useRef<FlatList<Item>>(null);
   const [startPage] = useState(pending ?? page);
@@ -159,6 +161,35 @@ function ComicList({ pages, page, pending, command, fade, slide, hasPrevious, ha
     return frames;
   }, [data, hasNext, hasPrevious, height, imageWidth, pages.length]);
 
+  // Starts where the list opens, so the first frame of auto scroll does not jump to the top.
+  const offset = useRef(layouts[startIndex]?.offset ?? 0);
+  const playing = !!autoScroll?.playing && !zoomed;
+  const scrollSpeed = autoScroll?.speed ?? 0;
+  const stopScroll = useRef(autoScroll?.onStop);
+  useLayoutEffect(() => { stopScroll.current = autoScroll?.onStop; });
+  const contentLength = layouts.length ? layouts[layouts.length - 1].offset + layouts[layouts.length - 1].length : 0;
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    let last = Date.now();
+    const tick = () => {
+      const now = Date.now();
+      // A frame that took long, like after the screen turned off, does not skip a whole page.
+      const elapsed = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const end = contentLength - height;
+      offset.current = Math.min(end, offset.current + scrollSpeed * elapsed);
+      list.current?.scrollToOffset({ offset: offset.current, animated: false });
+      if (offset.current >= end - 1) {
+        stopScroll.current?.();
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [contentLength, height, playing, scrollSpeed]);
+
   const [viewabilityConfig] = useState({ viewAreaCoveragePercentThreshold: 51 });
   const [onViewableItemsChanged] = useState(() => ({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
     if (!scrollEnabled.value) return;
@@ -209,7 +240,10 @@ function ComicList({ pages, page, pending, command, fade, slide, hasPrevious, ha
       windowSize={5}
       viewabilityConfig={viewabilityConfig}
       onViewableItemsChanged={onViewableItemsChanged}
+      onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}
+      scrollEventThrottle={32}
       onScrollBeginDrag={() => {
+        if (playing) stopScroll.current?.();
         if (zoomed) return;
         touched.current = true;
         requestedPage.current = null;

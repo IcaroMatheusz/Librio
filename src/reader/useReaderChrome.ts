@@ -7,8 +7,9 @@ const EDGE = 84;
  * Controles do leitor: somem sozinhos e voltam quando o ponteiro chega às
  * bordas ou no clique ao centro. Mexer o mouse sobre a página só devolve o cursor.
  */
-export function useReaderChrome() {
+export function useReaderChrome(autoHide = true) {
   const [visible, setVisible] = useState(true);
+  const hides = useRef(autoHide);
   const [idle, setIdle] = useState(false);
   const holds = useRef(0);
   const hideTimer = useRef(0);
@@ -17,10 +18,17 @@ export function useReaderChrome() {
   const show = useCallback(() => {
     setVisible(true);
     window.clearTimeout(hideTimer.current);
+    if (!hides.current) return;
     hideTimer.current = window.setTimeout(() => {
       if (holds.current === 0) setVisible(false);
     }, HIDE_AFTER);
   }, []);
+
+  // Desligado, os controles ficam até um clique no centro ou a tecla H escondê-los.
+  useEffect(() => {
+    hides.current = autoHide;
+    if (!autoHide) window.clearTimeout(hideTimer.current);
+  }, [autoHide]);
 
   const toggle = useCallback(() => {
     window.clearTimeout(hideTimer.current);
@@ -40,9 +48,11 @@ export function useReaderChrome() {
   );
 
   useEffect(() => {
-    hideTimer.current = window.setTimeout(() => {
-      if (holds.current === 0) setVisible(false);
-    }, HIDE_AFTER);
+    if (hides.current) {
+      hideTimer.current = window.setTimeout(() => {
+        if (holds.current === 0) setVisible(false);
+      }, HIDE_AFTER);
+    }
     let last = { x: -1, y: -1 };
     const onMove = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") return;

@@ -22,7 +22,7 @@ export function estimateRemaining(
   words: number,
   screens: number,
 ) {
-  if (position >= 1) return { time: 'Leitura concluída', basis: '' };
+  if (position >= 1) return { time: 'Leitura concluída', basis: '', seconds: 0 };
 
   const personalized = pace.fraction >= 0.005 && pace.seconds >= 8;
   const average = format === 'epub'
@@ -34,5 +34,5 @@ export function estimateRemaining(
   const remainder = minutes % 60;
   const time = hours ? `${hours} h${remainder ? ` ${remainder} min` : ''}` : `${minutes} min`;
 
-  return { time: `${minutes === 1 || hours === 1 ? 'falta' : 'faltam'} ${time}`, basis: personalized ? 'No seu ritmo' : 'Ritmo médio' };
+  return { time: `${minutes === 1 || hours === 1 ? 'falta' : 'faltam'} ${time}`, basis: personalized ? 'No seu ritmo' : 'Ritmo médio', seconds };
 }

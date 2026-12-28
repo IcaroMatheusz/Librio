@@ -18,6 +18,8 @@ let explained = false;
 type Props = {
   page: number; total: number; manga: boolean; scale: number; work?: string; load: LoadPage | undefined;
   controls: boolean; bars: { top: number; bottom: number }; reducedMotion: boolean;
+  /** Shades the rest of the page while a balloon is enlarged. */
+  shade: boolean;
   editing: boolean; onEdited: () => void;
   /** Says whether a page change is still on its way. */
   isTurning: () => boolean;
@@ -25,7 +27,7 @@ type Props = {
 };
 
 /** Guided reading: covers the page, and each tap enlarges the next balloon before the page turns. */
-export function BalloonLayer({ page, total, manga, scale, work, load, controls, bars, reducedMotion, editing, onEdited, isTurning, onStep, onControls }: Props) {
+export function BalloonLayer({ page, total, manga, scale, work, load, controls, bars, reducedMotion, shade, editing, onEdited, isTurning, onStep, onControls }: Props) {
   const { colors } = useLibraryTheme();
   const notify = useFeedback();
   const { corrections, save } = useCorrections(work);
@@ -103,7 +105,7 @@ export function BalloonLayer({ page, total, manga, scale, work, load, controls, 
           }}
           onLayout={({ nativeEvent: { layout: { width, height } } }) => setView({ width, height })}>
           {balloon && view.width > 0 && <>
-            <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(180)} style={s.shade} />
+            {shade && <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(180)} style={s.shade} />}
             <GrownBalloon key={`${page}-${at}`} balloon={balloon} aspectRatio={found!.aspectRatio} view={view} scale={scale}
               top={controls ? bars.top : 0} bottom={controls ? bars.bottom : 0} animated={!reducedMotion} />
           </>}

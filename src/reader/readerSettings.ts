@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
 
+import { isProgressView, type ProgressView } from "@shared/progressViews";
+import { tapLayouts, type TapLayout } from "@shared/tapZones";
+
 import type { PageFit, ReadingMode, SpreadPreference } from "./layout";
 
 export type ReaderBackdrop = "ink" | "black" | "paper";
@@ -18,6 +21,22 @@ export interface ReaderSettings {
   balloons: boolean;
   /** Quantas vezes o balão cresce. */
   balloonScale: number;
+  /** Escurece a página em volta do balão em destaque. */
+  balloonShade: boolean;
+  /** Onde cada toque ou clique na página volta, avança ou mostra o menu. */
+  tapLayout: TapLayout;
+  /** Troca os lados de voltar e avançar. */
+  tapInverted: boolean;
+  /** O que o indicador de progresso do rodapé mostra. */
+  progressView: ProgressView;
+  /** Os controles somem sozinhos depois de um tempo sem mexer. */
+  autoHide: boolean;
+  /** No fim da edição, mostra a próxima antes de abrir. Desligado, abre direto. */
+  betweenEditions: boolean;
+  /** Escurece a tela por cima da página, de 0 (nada) a 0.7. */
+  dim: number;
+  /** Velocidade da rolagem automática, em pixels por segundo. */
+  scrollSpeed: number;
 }
 
 export const BALLOON_SIZES = [
@@ -40,7 +59,18 @@ const defaults: ReaderSettings = {
   scrollWidth: 60,
   balloons: false,
   balloonScale: 2.5,
+  balloonShade: true,
+  tapLayout: "sides",
+  tapInverted: false,
+  progressView: "time",
+  autoHide: true,
+  betweenEditions: true,
+  dim: 0,
+  scrollSpeed: 60,
 };
+
+export const SCROLL_SPEEDS = { min: 15, max: 240 };
+export const MAX_DIM = 0.7;
 
 const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
   mode: ["page", "manga", "scroll"],
@@ -51,6 +81,11 @@ const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
   turn: ["none", "fade", "slide"],
   balloons: [true, false],
   balloonScale: BALLOON_SIZES.map(({ scale }) => scale),
+  balloonShade: [true, false],
+  tapLayout: tapLayouts,
+  tapInverted: [true, false],
+  autoHide: [true, false],
+  betweenEditions: [true, false],
 };
 
 function read(key: string): Record<string, unknown> {
@@ -78,6 +113,11 @@ function load(scope: string): ReaderSettings {
   }
   const width = Number(saved.scrollWidth);
   if (width >= 30 && width <= 100) settings.scrollWidth = width;
+  if (isProgressView(saved.progressView)) settings.progressView = saved.progressView;
+  const dim = Number(saved.dim);
+  if (dim >= 0 && dim <= MAX_DIM) settings.dim = dim;
+  const speed = Number(saved.scrollSpeed);
+  if (speed >= SCROLL_SPEEDS.min && speed <= SCROLL_SPEEDS.max) settings.scrollSpeed = speed;
   const mode = read(MODES_KEY)[scope];
   if (choices.mode!.includes(mode)) settings.mode = mode;
   return settings as unknown as ReaderSettings;

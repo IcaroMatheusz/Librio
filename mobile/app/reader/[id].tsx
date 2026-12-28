@@ -29,6 +29,10 @@ import { Wizard } from '../../src/components/Wizard';
 import { PageGrid, type LoadPage } from '../../src/components/PageThumb';
 import { SegmentControl } from '../../src/components/SegmentControl';
 import { backdrops, balloonScales, textFamilies, textLeadings, type ReaderLook } from '../../src/lib/readerLook';
+import { tapAction, tapLayoutLabels, tapLayouts } from '../../src/lib/tapZones';
+import { nextView, progressLabel, shownView, type ProgressFacts } from '../../src/lib/progressViews';
+import { ChapterEnd, ReturnSpot, TapZonesOverlay } from '../../src/components/ReaderExtras';
+import { useZonePreview } from '../../src/lib/useZonePreview';
 import { canFindBalloons } from '../../src/lib/balloons';
 import { usePdfPages } from '../../src/lib/pdfPages';
 import { PagePicker } from '../../src/components/PagePicker';
@@ -58,10 +62,16 @@ const modes: { value: ReadingMode; label: string; icon: LibraryIcon }[] = [
   { value: 'manga', label: 'Mangá', icon: 'undo-2' },
   { value: 'vertical', label: 'Rolagem', icon: 'scroll-text' },
 ];
+const yesNo = [{ value: 'yes', label: 'Sim' }, { value: 'no', label: 'Não' }] as const;
+const toChoice = (value: boolean) => value ? 'yes' : 'no';
+const dimSteps = [{ value: '0', label: 'Nada' }, { value: '0.2', label: '20%' }, { value: '0.4', label: '40%' }, { value: '0.6', label: '60%' }];
+const speedSteps = [{ value: '30', label: 'Lenta' }, { value: '60', label: 'Média' }, { value: '120', label: 'Rápida' }];
+const nearest = (value: number, steps: { value: string }[]) =>
+  steps.reduce((best, step) => Math.abs(Number(step.value) - value) < Math.abs(Number(best) - value) ? step.value : best, steps[0].value);
 const balloonSizes: { value: ReaderLook['balloonSize']; label: string }[] = [
   { value: 'small', label: 'Pequeno' }, { value: 'medium', label: 'Médio' }, { value: 'large', label: 'Grande' }, { value: 'huge', label: 'Enorme' },
 ];
-function Choice<T extends string>({ label, ...props }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+function Choice<T extends string>({ label, ...props }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void }) {
   const { colors } = useLibraryTheme();
   return <View style={{ gap: 6 }}>
     <Text style={[libraryType.label, { color: colors.secondary }]}>{label}</Text>
@@ -158,6 +168,12 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const [epubStats, setEpubStats] = useState({ words: 0, screens: 1, screen: 1 });
   const [epubLocation, setEpubLocation] = useState<number>();
   const [chapters, setChapters] = useState<Chapters>({ index: -1, count: 0 });
+  /** Page or screen a jump came from, to go back to it. */
+  const [origin, setOrigin] = useState<{ at: number; left: boolean } | null>(null);
+  /** The card between two chapters is up. */
+  const [ending, setEnding] = useState(false);
+  const [autoScrolling, setAutoScrolling] = useState(false);
+  const [touches, setTouches] = useState(0);
   const moving = useRef(false);
   const checkingChapter = useRef(false);
   const mounted = useRef(true);
@@ -419,7 +435,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     if (!total || moving.current) return;
     const next = pageStep(requestedPage.current ?? displayedPage.current ?? page, total, direction);
     if (next === undefined) {
-      if (requestedPage.current === null) crossChapter(direction);
+      if (requestedPage.current !== null) return;
+      // The card names the next chapter first, unless the reader turned it off.
+      if (direction === 1 && chapters.next && look.betweenChapters) setEnding(true);
+      else crossChapter(direction);
       return;
     }
     showPage(next, 'step');
@@ -434,6 +453,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
 
   function jumpToPage(next: number) {
     lastReading.current = null;
+    const current = textMode ? epubStats.screen : page;
+    if (origin === null && Math.abs(next - current) > 2) setOrigin({ at: current, left: false });
     if (textMode) epub.current?.injectJavaScript(`window.LibrioJumpToScreen?.(${next});true;`);
     else showPage(next, 'jump');
   }
@@ -447,12 +468,12 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     setMode(value);
   }
 
-  function tapPage(x: number, width: number) {
-    if (width <= 0 || mode === 'vertical' || (x >= width * 0.3 && x <= width * 0.7)) {
-      setControls((visible) => !visible);
-      return;
-    }
-    go((x > width / 2) === (mode === 'page') ? 1 : -1);
+  function tapPage(x: number, width: number, y?: number, height?: number) {
+    zones.hide();
+    const action = width <= 0 || mode === 'vertical' ? 'menu'
+      : tapAction(x / width, y !== undefined && height ? y / height : 0.5, look.tapLayout, look.tapInverted, mode === 'manga');
+    if (action === 'menu') setControls((visible) => !visible);
+    else go(action);
   }
 
   function onEpubMessage(event: WebViewMessageEvent) {
@@ -460,7 +481,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     try {
       const message = JSON.parse(event.nativeEvent.data);
       if (message.type === 'tap') setControls((value) => !value);
-      if (message.type === 'boundary' && (message.direction === -1 || message.direction === 1)) crossChapter(message.direction);
+      if (message.type === 'boundary' && (message.direction === -1 || message.direction === 1)) {
+        if (message.direction === 1 && chapters.next && look.betweenChapters) setEnding(true);
+        else crossChapter(message.direction);
+      }
       if (message.type === 'rsvp-settings') setRsvp(message as Partial<RsvpSettings>);
       if (message.type === 'rsvp-mode') {
         rsvpRunning.current = message.active === true;
@@ -527,9 +551,26 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   }, [activity, epubLocation, page, percent, ready, textMode, total]);
   const showControls = !rsvpActive && (controls || !ready);
   const immersive = ready && !showControls;
+  const zones = useZonePreview(look.tapLayout, look.tapInverted, mode === 'manga');
+  const scrollable = !textMode && mode === 'vertical';
+  const scrollingOn = autoScrolling && scrollable && ready;
+  // The controls hide by themselves, as on the desktop, unless a sheet is open or the reader turned it off.
+  const holdControls = adjusting || browsing || correcting || ending || !look.autoHide;
+  useEffect(() => {
+    if (!ready || !showControls || holdControls) return;
+    const timer = setTimeout(() => setControls(false), 5000);
+    return () => clearTimeout(timer);
+  }, [holdControls, ready, setControls, showControls, touches]);
+  // Reaching the kept place again, by any way, already is going back.
+  const shownPlace = textMode ? epubStats.screen : page;
+  if (origin && !origin.left && shownPlace !== origin.at) setOrigin({ ...origin, left: true });
+  else if (origin?.left && shownPlace === origin.at) setOrigin(null);
   const position = textMode ? percent / 100 : page / Math.max(1, total);
   const displayPercent = Math.min(position >= 1 ? 100 : 99, Math.round(position * 100));
   const estimate = estimateRemaining(pace, position, source?.format ?? '', total, epubStats.words, epubStats.screens);
+  const progressFacts: ProgressFacts = { position: textMode ? epubStats.screen : page, total: textMode ? epubStats.screens : total,
+    percent: displayPercent, time: estimate.time, unit: textMode ? 'tela' : 'página' };
+  const progressDetail = progressLabel(shownView(look.progressView, progressFacts), progressFacts);
   const canGoBack = page > 1 || !!chapters.previous;
   const canGoNext = page < total || !!chapters.next;
   const chapterBefore = textMode ? percent <= 1 && !!chapters.previous : page <= 1;
@@ -612,12 +653,18 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     <IconButton icon="list-ordered" label="Corrigir os balões desta página" style={s.correct} color={colors.text}
       onPress={() => { setAdjusting(false); setCorrecting(true); }} />
     </View>
+    <Choice label="Escurecer o fundo" value={toChoice(look.balloonShade)} options={yesNo}
+      onChange={(value) => setLook({ balloonShade: value === 'yes' })} />
   </View>;
+  const autoScrollButton = scrollable && <LibraryButton label={scrollingOn ? 'Pausar a rolagem' : 'Rolagem automática'}
+    icon={scrollingOn ? 'pause' : 'play'} variant="secondary"
+    onPress={() => { const playing = !scrollingOn; setAutoScrolling(playing); if (playing) { setAdjusting(false); setControls(false); } }} />;
   const quickReading = epubStats.words > 0 && <LibraryButton label="Leitura rápida" icon="zap" variant="secondary"
     onPress={() => { setAdjusting(false); epub.current?.injectJavaScript('window.LibrioRsvpOpen?.();true;'); }} />;
 
   return (
-    <SafeAreaView style={[s.screen, { backgroundColor: ready && showControls ? colors.surface : ready ? backdrop : colors.background }]} edges={['top', 'right', 'bottom', 'left']} onTouchStart={activity.interact}>
+    <SafeAreaView style={[s.screen, { backgroundColor: ready && showControls ? colors.surface : ready ? backdrop : colors.background }]} edges={['top', 'right', 'bottom', 'left']}
+      onTouchStart={() => { activity.interact(); if (showControls) setTouches((count) => count + 1); }}>
       <StatusBar style={appearance === 'dark' ? 'light' : 'dark'} hidden={immersive} />
       <View style={[s.canvas, { backgroundColor: backdrop }]}>
         {!error && source?.format === 'pdf' && (
@@ -637,6 +684,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
         )}
         {!error && (pages.length > 0 || comicIndex) && (
           <ComicReader pages={pages} index={comicIndex} page={page} pending={requestedPage.current}
+            autoScroll={{ playing: scrollingOn, speed: look.scrollSpeed, onStop: () => setAutoScrolling(false) }}
             mode={needsComicLayout ? 'page' : mode} command={command} fade={fade} slide={slide} hasPrevious={!!chapters.previous} hasNext={!!chapters.next}
             onPage={onPage} onTap={tapPage} onStep={go} onChapter={crossChapter}
             onError={() => setError('Não foi possível exibir uma das páginas deste quadrinho.')} />
@@ -644,8 +692,12 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
         {!error && source?.format === 'cbr' && directory && !pages.length && (
           <RarExtractor file={source.file} directory={directory} onComplete={(found) => showComic(found, source.localBook)} onStatus={setStatus} onError={setError} />
         )}
+        {ready && look.dim > 0 && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 1, backgroundColor: '#000', opacity: look.dim }]} />}
+        {ready && zones.shown && !guided && !textMode && mode !== 'vertical' && (
+          <TapZonesOverlay layout={look.tapLayout} inverted={look.tapInverted} rtl={mode === 'manga'} />
+        )}
         {guided && (
-          <BalloonLayer page={page} total={total} manga={mode === 'manga'} scale={balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
+          <BalloonLayer shade={look.balloonShade} page={page} total={total} manga={mode === 'manga'} scale={balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
             load={pdf ? loadPdfPage : loadPage} controls={showControls} bars={bars} reducedMotion={reducedMotion}
             editing={correcting} onEdited={() => setCorrecting(false)}
             isTurning={() => moving.current || requestedPage.current !== null} onControls={setControls}
@@ -730,7 +782,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
                   onPress={() => go(-1)} disabled={!canGoBack} />
               )}
               <PagePicker page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total} screen={textMode} onSelect={jumpToPage}
-                detail={displayPercent + '% lido · ' + estimate.time} />
+                detail={progressDetail} onDetail={() => setLook({ progressView: nextView(shownView(look.progressView, progressFacts), progressFacts) })} />
               {textMode ? (
                 <IconButton icon="a-arrow-up" size={24} style={s.step} label="Aumentar fonte" onPress={() => resizeText(0.1)} disabled={fontScale >= 1.6} />
               ) : (
@@ -741,13 +793,24 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
             </View>
             {!short && balloonSettings}
             {!short && (textMode ? quickReading : modePicker)}
+            {!short && autoScrollButton}
             </View>
           </Animated.View>
+        )}
+        {ready && origin && !ending && (
+          <ReturnSpot label={`Voltar à ${textMode ? 'tela' : 'pág.'} ${origin.at}`} page={origin.at} load={textMode ? undefined : loadPage}
+            bottom={showControls ? bars.bottom : 0} onReturn={() => { const at = origin.at; setOrigin(null); jumpToPage(at); }}
+            onDismiss={() => setOrigin(null)} />
+        )}
+        {ready && ending && (
+          <ChapterEnd index={chapters.index} count={chapters.count} bottom={0}
+            onNext={() => { setEnding(false); crossChapter(1); }} onStay={() => setEnding(false)} />
         )}
         {loadPage && <PageGrid page={page} total={total} visible={browsing && ready} load={loadPage} onClose={() => setBrowsing(false)}
           onPick={(next) => { setBrowsing(false); jumpToPage(next); }} />}
         <AppSheet title="Ajustes da leitura" visible={adjusting && ready} onClose={() => setAdjusting(false)}>
           {short && (textMode ? quickReading : modePicker)}
+          {short && autoScrollButton}
           {short && balloonSettings}
           {textMode ? <>
             <Choice label="Fonte" value={look.family} onChange={(family) => setLook({ family })}
@@ -760,7 +823,22 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
               options={[{ value: 'none', label: 'Direta' }, { value: 'fade', label: 'Suave' }, { value: 'slide', label: 'Deslizar' }]} />
             <Choice label="Fundo" value={look.backdrop} onChange={(backdrop) => setLook({ backdrop })}
               options={[{ value: 'ink', label: 'Nanquim' }, { value: 'black', label: 'Preto' }, { value: 'paper', label: 'Papel' }]} />
+            {mode !== 'vertical' && <>
+              <Choice label="Toques na página" value={look.tapLayout}
+                onChange={(tapLayout) => { setLook({ tapLayout }); zones.show(); }}
+                options={tapLayouts.map((value) => ({ value, label: tapLayoutLabels[value] }))} />
+              <Choice label="Inverter voltar e avançar" value={toChoice(look.tapInverted)} options={yesNo}
+                onChange={(value) => { setLook({ tapInverted: value === 'yes' }); zones.show(); }} />
+            </>}
+            {scrollable && <Choice label="Velocidade da rolagem automática" value={nearest(look.scrollSpeed, speedSteps)} options={speedSteps}
+              onChange={(value) => setLook({ scrollSpeed: Number(value) })} />}
           </>}
+          <Choice label="Escurecer a tela" value={nearest(look.dim, dimSteps)} options={dimSteps}
+            onChange={(value) => setLook({ dim: Number(value) })} />
+          <Choice label="Esconder os controles sozinho" value={toChoice(look.autoHide)} options={yesNo}
+            onChange={(value) => setLook({ autoHide: value === 'yes' })} />
+          {(chapters.count > 1 || !!chapters.next) && <Choice label="Avisar antes do próximo capítulo" value={toChoice(look.betweenChapters)}
+            options={yesNo} onChange={(value) => setLook({ betweenChapters: value === 'yes' })} />}
           <Choice label="Tema" value={appearance} onChange={setPreference}
             options={[{ value: 'dark', label: 'Escuro' }, { value: 'light', label: 'Claro' }]} />
           {reducedMotion && !textMode && <Text style={s.meta}>Reduzir movimento está ativo no aparelho, então as páginas trocam sem animação.</Text>}
