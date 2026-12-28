@@ -34,6 +34,9 @@ class LibrioMediaModule : Module() {
     AsyncFunction("openPdfPages") Coroutine { id: String, input: String ->
       pdfPages.open(id, privateFile(input))
     }
+    AsyncFunction("exportPdfPage") Coroutine { id: String, page: Int, output: String ->
+      pdfPages.export(id, page, privateFile(output))
+    }
     Function("closePdfPages") { id: String -> pdfPages.close(id) }
     View(PdfPageView::class) {
       Events("onPageReady", "onPageError")
@@ -134,6 +137,7 @@ class LibrioMediaModule : Module() {
     try {
       Archive.readSupportFormatRar(archive)
       Archive.readSupportFormatRar5(archive)
+      Archive.readSupportFormat7zip(archive)
       Archive.readSupportFormatZip(archive)
       Archive.readOpenFileName(archive, input.path.toByteArray(), bytes.capacity().toLong())
 
@@ -183,6 +187,7 @@ class LibrioMediaModule : Module() {
     try {
       Archive.readSupportFormatRar(archive)
       Archive.readSupportFormatRar5(archive)
+      Archive.readSupportFormat7zip(archive)
       Archive.readOpenFileName(archive, input.path.toByteArray(), buffer.capacity().toLong())
       repeat(4096) {
         val entry = Archive.readNextHeader(archive)

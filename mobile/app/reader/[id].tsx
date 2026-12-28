@@ -8,6 +8,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Action } from '../../src/components/atoms';
+import { BalloonLayer } from '../../src/components/BalloonLayer';
 import ComicReader from '../../src/components/ComicReader';
 import PdfReader, { type ReadingMode } from '../../src/components/PdfReader';
 import RarExtractor from '../../src/components/RarExtractor';
@@ -27,7 +28,9 @@ import { LoadingIndicator } from '../../src/components/Loading';
 import { Wizard } from '../../src/components/Wizard';
 import { PageGrid, type LoadPage } from '../../src/components/PageThumb';
 import { SegmentControl } from '../../src/components/SegmentControl';
-import { backdrops, textFamilies, textLeadings } from '../../src/lib/readerLook';
+import { backdrops, balloonScales, textFamilies, textLeadings, type ReaderLook } from '../../src/lib/readerLook';
+import { canFindBalloons } from '../../src/lib/balloons';
+import { usePdfPages } from '../../src/lib/pdfPages';
 import { PagePicker } from '../../src/components/PagePicker';
 import { ReadingProgress } from '../../src/components/ReadingProgress';
 import type { PageCommand } from '../../src/lib/pageNavigation';
@@ -54,6 +57,9 @@ const modes: { value: ReadingMode; label: string; icon: LibraryIcon }[] = [
   { value: 'page', label: 'Páginas', icon: 'book-open' },
   { value: 'manga', label: 'Mangá', icon: 'undo-2' },
   { value: 'vertical', label: 'Rolagem', icon: 'scroll-text' },
+];
+const balloonSizes: { value: ReaderLook['balloonSize']; label: string }[] = [
+  { value: 'small', label: 'Pequeno' }, { value: 'medium', label: 'Médio' }, { value: 'large', label: 'Grande' }, { value: 'huge', label: 'Enorme' },
 ];
 function Choice<T extends string>({ label, ...props }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
   const { colors } = useLibraryTheme();
@@ -127,6 +133,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const short = useWindowDimensions().height < 460;
   const [browsing, setBrowsing] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const [bars, setBars] = useState({ top: 0, bottom: 0 });
   const { mode: appearance, colors, setPreference } = useLibraryTheme();
   const [source, setSource] = useState<Source | null>(null);
   const [recover, setRecover] = useState<LocalBook | null>(null);
@@ -586,8 +594,25 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   // Thumbnails come from the comic's own pages. A PDF has no page files to show.
   const loadPage = useMemo<LoadPage | undefined>(() => pages.length ? async (number) => pages[number - 1]
     : comicIndex ? (number, signal) => comicIndex.getPage(number, signal) : undefined, [comicIndex, pages]);
+  const pdf = source?.format === 'pdf';
+  const canGuide = canFindBalloons && !!source && !textMode && (!pdf || !!nativeMedia?.exportPdfPage);
+  const guided = canGuide && ready && look.balloons && mode !== 'vertical';
+  const loadPdfPage = usePdfPages(guided && pdf ? source.file.uri : undefined);
+  function toggleBalloons() {
+    setLook({ balloons: !guided });
+    if (!guided && mode === 'vertical') changeMode('page');
+  }
   const backdrop = textMode ? colors.background : backdrops[look.backdrop];
   const modePicker = <SegmentControl label="Modo de leitura" stretch value={mode} options={modes} onChange={changeMode} />;
+  const balloonSettings = guided && <View style={{ gap: 4 }}>
+    <Text style={s.meta}>Tamanho dos balões</Text>
+    <View style={s.dockRow}>
+    <View style={s.grow}><SegmentControl label="Tamanho dos balões" stretch value={look.balloonSize} options={balloonSizes}
+      onChange={(balloonSize) => setLook({ balloonSize })} /></View>
+    <IconButton icon="list-ordered" label="Corrigir os balões desta página" style={s.correct} color={colors.text}
+      onPress={() => { setAdjusting(false); setCorrecting(true); }} />
+    </View>
+  </View>;
   const quickReading = epubStats.words > 0 && <LibraryButton label="Leitura rápida" icon="zap" variant="secondary"
     onPress={() => { setAdjusting(false); epub.current?.injectJavaScript('window.LibrioRsvpOpen?.();true;'); }} />;
 
@@ -618,6 +643,13 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
         )}
         {!error && source?.format === 'cbr' && directory && !pages.length && (
           <RarExtractor file={source.file} directory={directory} onComplete={(found) => showComic(found, source.localBook)} onStatus={setStatus} onError={setError} />
+        )}
+        {guided && (
+          <BalloonLayer page={page} total={total} manga={mode === 'manga'} scale={balloonScales[look.balloonSize]} work={source.work || source.key || undefined}
+            load={pdf ? loadPdfPage : loadPage} controls={showControls} bars={bars} reducedMotion={reducedMotion}
+            editing={correcting} onEdited={() => setCorrecting(false)}
+            isTurning={() => moving.current || requestedPage.current !== null} onControls={setControls}
+            onStep={(direction) => { if (direction === 1 && page === total && !chapters.next) setControls(true); else go(direction); }} />
         )}
         {!error && textMode && !!html && (
           <View style={s.web}>
@@ -654,7 +686,8 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           </View>
         )}
         {showControls && (
-          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)} style={s.header}>
+          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)} style={s.header}
+            onLayout={({ nativeEvent: { layout: { height } } }) => setBars((current) => ({ ...current, top: height }))}>
             <View style={s.headerContent}>
             <IconButton icon="arrow-left" label="Voltar à estante" onPress={back} />
             <View style={s.titleGroup}>
@@ -665,13 +698,16 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
                 </Text>
               )}
             </View>
+            {canGuide && ready && <IconButton icon="message-circle" label={guided ? 'Desligar o modo balões' : 'Ler balão por balão'} onPress={toggleBalloons}
+              color={guided ? colors.accent : undefined} style={guided && { backgroundColor: colors.accentSoft }} />}
             {loadPage && ready && <IconButton icon="layout-grid" label="Ver todas as páginas" onPress={() => setBrowsing(true)} />}
             <IconButton icon="settings" label={ready ? 'Ajustes da leitura' : 'Preferências de leitura'} onPress={() => ready ? setAdjusting(true) : openPreferences()} />
             </View>
           </Animated.View>
         )}
         {ready && showControls && (
-          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)} style={s.dock}>
+          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(140)} exiting={reducedMotion ? undefined : FadeOut.duration(120)} style={s.dock}
+            onLayout={({ nativeEvent: { layout: { height } } }) => setBars((current) => ({ ...current, bottom: height }))}>
             <View style={[s.dockContent, short && s.dockShort]}>
             {textMode && (chapterBefore || chapterAfter) && (
               <View style={s.chapterActions}>
@@ -703,6 +739,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
                   onPress={() => go(1)} disabled={!canGoNext} />
               )}
             </View>
+            {!short && balloonSettings}
             {!short && (textMode ? quickReading : modePicker)}
             </View>
           </Animated.View>
@@ -711,6 +748,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           onPick={(next) => { setBrowsing(false); jumpToPage(next); }} />}
         <AppSheet title="Ajustes da leitura" visible={adjusting && ready} onClose={() => setAdjusting(false)}>
           {short && (textMode ? quickReading : modePicker)}
+          {short && balloonSettings}
           {textMode ? <>
             <Choice label="Fonte" value={look.family} onChange={(family) => setLook({ family })}
               options={[{ value: 'serif', label: 'Serifada' }, { value: 'sans', label: 'Sem serifa' }]} />
@@ -758,6 +796,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   dockRowManga: { flexDirection: 'row-reverse' },
   chapterActions: { flexDirection: 'row', gap: 8, paddingTop: 10, paddingHorizontal: 8 },
   grow: { flex: 1 },
+  correct: { backgroundColor: colors.inset, borderRadius: 14 },
   messageLayer: { ...StyleSheet.absoluteFill, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 24 },
   message: { gap: 12, width: '100%', maxWidth: 420, alignItems: 'center', paddingVertical: 18 },
   messageTitle: { color: colors.text, fontSize: 25, fontWeight: '800', textAlign: 'center' },

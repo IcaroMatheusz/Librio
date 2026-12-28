@@ -20,6 +20,7 @@ import expo.modules.kotlin.views.ExpoView
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -45,6 +46,44 @@ internal class PdfPageStore {
     val count = renderer.pageCount
     if (count > 0) documents[id] = renderer else renderer.close()
     count
+  }
+
+  /** Writes one page as a JPEG, large enough to enlarge a speech balloon. */
+  suspend fun export(id: String, number: Int, target: File) = withContext(dispatcher) {
+    checkNotNull(documents[id]).openPage(number - 1).use { page ->
+      val scale = minOf(
+        sqrt(6_000_000.0 / (page.width.toDouble() * page.height)),
+        4096.0 / maxOf(page.width, page.height)
+      )
+      val image = try {
+        rasterize(page, scale)
+      } catch (error: OutOfMemoryError) {
+        throw IOException("Memória insuficiente para preparar a página.", error)
+      }
+      try {
+        target.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+      } finally {
+        image.recycle()
+      }
+    }
+  }
+
+  private fun rasterize(page: PdfRenderer.Page, scale: Double): Bitmap {
+    val image = Bitmap.createBitmap(
+      (page.width * scale).roundToInt().coerceAtLeast(1),
+      (page.height * scale).roundToInt().coerceAtLeast(1),
+      Bitmap.Config.ARGB_8888
+    )
+    try {
+      image.eraseColor(Color.WHITE)
+      val transform = Matrix().apply { setScale(scale.toFloat(), scale.toFloat()) }
+      page.render(image, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+      return image
+    } catch (error: Throwable) {
+      // This bitmap has never been submitted to a Canvas.
+      image.recycle()
+      throw error
+    }
   }
 
   fun close(id: String) {
@@ -79,22 +118,7 @@ internal class PdfPageStore {
             sqrt(pixelBudget.toDouble() / (page.width.toDouble() * page.height)),
             4096.0 / maxOf(page.width, page.height)
           )
-          val image = Bitmap.createBitmap(
-            (page.width * scale).roundToInt().coerceAtLeast(1),
-            (page.height * scale).roundToInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888
-          )
-          try {
-            image.eraseColor(Color.WHITE)
-            val transform = Matrix().apply { setScale(scale.toFloat(), scale.toFloat()) }
-            page.render(image, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            image.prepareToDraw()
-            image
-          } catch (error: Throwable) {
-            // This bitmap has never been submitted to a Canvas.
-            image.recycle()
-            throw error
-          }
+          rasterize(page, scale).apply { prepareToDraw() }
         }
       } catch (_: Exception) {
         null

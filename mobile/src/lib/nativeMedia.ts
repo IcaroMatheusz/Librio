@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 
 type MediaModule = {
   openPdfPages?: (id: string, input: string) => Promise<number>;
+  exportPdfPage?: (id: string, page: number, output: string) => Promise<void>;
   closePdfPages?: (id: string) => void;
   comicAspectRatio?: (input: string) => Promise<number>;
   openExternalPdf?: (token: string, target: string) => Promise<string>;
