@@ -5,7 +5,8 @@ import type { Box } from '../../../src/reader/balloons/types';
 
 export type { Box };
 /** A cut-out ready to grow. Its own frame includes a small margin around `box`. */
-export type Balloon = Box & { box: Box; picture: string };
+/** `halo` is the blurred page around the balloon, in fractions of the page, for the blur highlight. */
+export type Balloon = Box & { box: Box; picture: string; halo?: Box & { picture: string } };
 export type BalloonPage = { aspectRatio: number; balloons: readonly Balloon[] };
 export type Corrections = Readonly<Record<number, readonly Box[]>>;
 

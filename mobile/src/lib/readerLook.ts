@@ -10,6 +10,9 @@ export const textLeadings = { compact: 1.5, normal: 1.7, wide: 2.05 } as const;
 /** How many times a balloon grows. The screen still limits it. */
 export const balloonScales = { small: 1.5, medium: 2.5, large: 3, huge: 4 } as const;
 
+/** How the enlarged balloon stands out: a lilac glow on its outline, or a blurred band of the page around it. */
+export const balloonLooks = { glow: 'Luz', blur: 'Desfoque' } as const;
+
 export const maxDim = 0.7;
 export const scrollSpeeds = { min: 15, max: 240 } as const;
 
@@ -19,6 +22,7 @@ export type ReaderLook = {
   balloons: boolean; balloonSize: keyof typeof balloonScales;
   /** Shades the rest of the page while a balloon is enlarged. */
   balloonShade: boolean;
+  balloonLook: keyof typeof balloonLooks;
   /** Panel by panel: each tap enlarges the next panel. Never on together with `balloons`. */
   panels: boolean;
   /** Where each tap on the page goes back, goes on or shows the controls. */
@@ -52,7 +56,7 @@ export function normalizeLook(input?: Partial<ReaderLook> | null): ReaderLook {
   return { backdrop: pick(backdrops, input?.backdrop, 'ink'), family: pick(textFamilies, input?.family, 'serif'),
     leading: pick(textLeadings, input?.leading, 'normal'),
     balloons: input?.balloons === true, balloonSize: pick(balloonScales, input?.balloonSize, 'medium'),
-    balloonShade: input?.balloonShade !== false, panels: input?.panels === true && input?.balloons !== true,
+    balloonShade: input?.balloonShade !== false, balloonLook: pick(balloonLooks, input?.balloonLook, 'glow'), panels: input?.panels === true && input?.balloons !== true,
     tapLayout: isTapLayout(layout) ? layout : 'sides', tapInverted: input?.tapInverted === true,
     progressView: isProgressView(view) ? view : 'time',
     autoHide: input?.autoHide !== false, betweenChapters: input?.betweenChapters !== false,

@@ -3,6 +3,7 @@ import { Image, Pressable, Text, View, StyleSheet } from 'react-native';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { LoadingIndicator, Skeleton, SkeletonBlock } from '../src/components/Loading';
+import { pageTurnLabels } from '../src/lib/pageNavigation';
 import { useReaderSettings } from '../src/components/ReaderSettings';
 import { router, useFocusEffect } from 'expo-router';
 import { Action, Screen, useResponsiveLayout } from '../src/components/atoms';
@@ -24,7 +25,7 @@ function ProfilePage() {
   const { colors, preference, setPreference } = useLibraryTheme();
   const notify = useFeedback();
   const { isLargeTablet: isTablet, contentPadding, maxContentWidth } = useResponsiveLayout(undefined, true);
-  const { fade, slide, open: openPreferences } = useReaderSettings();
+  const { turn, open: openPreferences } = useReaderSettings();
   const [avatar, setAvatar] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -124,7 +125,7 @@ function ProfilePage() {
                 <SegmentControl label="Aparência do aplicativo" stretch value={preference} onChange={setPreference}
                   options={[{ value: 'dark', label: 'Escuro' }, { value: 'light', label: 'Claro' }]} />
               </View>
-              <SettingRow icon="book-open" label="Preferências de leitura" detail={'Deslizamento ' + (slide ? 'ligado' : 'desligado') + ', esmaecimento ' + (fade ? 'ligado' : 'desligado')} onPress={openPreferences} />
+              <SettingRow icon="book-open" label="Preferências de leitura" detail={'Troca de página: ' + pageTurnLabels[turn]} onPress={openPreferences} />
               <SettingRow icon="hard-drive" label="Armazenamento e sincronização" detail="Espaço usado, cópias e nuvem"
                 onPress={() => router.dismissTo({ pathname: '/library', params: { settings: 'storage' } })} />
               <SettingRow icon="log-out" label="Sair da conta" danger

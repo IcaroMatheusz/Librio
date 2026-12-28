@@ -258,10 +258,9 @@ function sheetTitle(sheet: LibrarySheet) {
 }
 
 function Preferences({ notify }: Pick<Props, 'notify'>) {
-  const { fade, slide, reducedMotion, setFade, setSlide } = useReaderSettings();
+  const { turn, setTurn, reducedMotion } = useReaderSettings();
   const storageError = () => notify('Preferência não salva', 'Tente novamente para salvar sua escolha.');
-  return <AppearancePreferences fade={fade} onFade={value => setFade(value, storageError)}
-    slide={slide} onSlide={value => setSlide(value, storageError)} reduced={reducedMotion} />;
+  return <AppearancePreferences turn={turn} onTurn={value => setTurn(value, storageError)} reduced={reducedMotion} />;
 }
 
 function WorkMenu({ entry, busy, account, onRead, onVolume, onEdit, onUpload, onPin, onRemoveShelf, onRemoveOffline }: {

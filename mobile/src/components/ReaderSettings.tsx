@@ -7,19 +7,23 @@ import { AppearancePreferences } from './AppearancePreferences';
 import { AppSheet, useFeedback } from './AppSheet';
 import { normalizeLook, type ReaderLook } from '../lib/readerLook';
 import { normalizeRsvp, type RsvpSettings } from '../lib/rsvpSettings';
+import { pageTurnOf, type PageTurn } from '../lib/pageNavigation';
 
 const preferenceKey = 'librio:page-fade';
 const slideKey = 'librio:page-slide';
+const flipKey = 'librio:page-flip';
 const rsvpKey = 'librio:rsvp-settings';
 const lookKey = 'librio:reader-look';
 const Preferences = createContext<{
-  fade: boolean; slide: boolean; reducedMotion: boolean;
+  fade: boolean; slide: boolean; flip: boolean; reducedMotion: boolean;
+  /** The one page turn choice; fade, slide and flip are its parts. */
+  turn: PageTurn; setTurn: (value: PageTurn, onStorageError?: () => void) => void;
   setFade: (value: boolean, onStorageError?: () => void) => void;
   setSlide: (value: boolean, onStorageError?: () => void) => void; open: () => void;
   rsvp: RsvpSettings; setRsvp: (value: Partial<RsvpSettings>) => void;
   look: ReaderLook; setLook: (value: Partial<ReaderLook>) => void;
 }>({
-  fade: false, slide: true, reducedMotion: false, setFade: () => {}, setSlide: () => {}, open: () => {}, rsvp: normalizeRsvp(), setRsvp: () => {},
+  fade: false, slide: true, flip: false, reducedMotion: false, turn: 'slide', setTurn: () => {}, setFade: () => {}, setSlide: () => {}, open: () => {}, rsvp: normalizeRsvp(), setRsvp: () => {},
   look: normalizeLook(), setLook: () => {},
 });
 
@@ -32,6 +36,7 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
   const [open, setOpen] = useState(false);
   const [fade, setFade] = useState(false);
   const [slide, setSlide] = useState(true);
+  const [flip, setFlip] = useState(false);
   const [rsvp, setRsvp] = useState(normalizeRsvp());
   const [look, setLook] = useState(normalizeLook());
   const lookChanged = useRef(false);
@@ -44,11 +49,12 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.multiGet([preferenceKey, slideKey]).then((values) => {
+    void AsyncStorage.multiGet([preferenceKey, slideKey, flipKey]).then((values) => {
       if (!active) return;
       const preferences = new Map(values);
       if (!revisions.current.has(preferenceKey)) setFade(preferences.get(preferenceKey) === 'true');
       if (!revisions.current.has(slideKey)) setSlide(preferences.get(slideKey) !== 'false');
+      if (!revisions.current.has(flipKey)) setFlip(preferences.get(flipKey) === 'true');
     }).catch(() => {});
     void AsyncStorage.getItem(rsvpKey).then((value) => {
       if (active && !rsvpChanged.current && value) setRsvp(normalizeRsvp(JSON.parse(value)));
@@ -73,6 +79,12 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
   }
   const changeFade = (value: boolean, onError?: () => void) => storeMotion(preferenceKey, value, setFade, onError);
   const changeSlide = (value: boolean, onError?: () => void) => storeMotion(slideKey, value, setSlide, onError);
+  const changeFlip = (value: boolean, onError?: () => void) => storeMotion(flipKey, value, setFlip, onError);
+  function changeTurn(value: PageTurn, onError?: () => void) {
+    changeFade(value === 'fade', onError);
+    changeSlide(value === 'slide', onError);
+    changeFlip(value === 'flip', onError);
+  }
 
   function changeRsvp(value: Partial<RsvpSettings>) {
     rsvpChanged.current = true;
@@ -93,11 +105,12 @@ export function ReaderSettingsProvider({ children }: PropsWithChildren) {
   }
 
   return (
-    <Preferences.Provider value={{ fade, slide, reducedMotion, setFade: changeFade, setSlide: changeSlide,
+    <Preferences.Provider value={{ fade: fade && !flip, slide: slide && !flip, flip, reducedMotion, turn: pageTurnOf(fade, slide, flip), setTurn: changeTurn,
+      setFade: changeFade, setSlide: changeSlide,
       open: () => { setWriteError(false); setOpen(true); }, rsvp, setRsvp: changeRsvp, look, setLook: changeLook }}>
       {children}
       <AppSheet title="Preferências de leitura" visible={open} onClose={() => setOpen(false)}>
-        <AppearancePreferences fade={fade} onFade={changeFade} slide={slide} onSlide={changeSlide} reduced={reducedMotion} />
+        <AppearancePreferences turn={pageTurnOf(fade, slide, flip)} onTurn={changeTurn} reduced={reducedMotion} />
         {writeError && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>Não foi possível salvar a preferência. Tente novamente.</Text>}
       </AppSheet>
     </Preferences.Provider>
