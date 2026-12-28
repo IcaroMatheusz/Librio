@@ -1,5 +1,5 @@
 import { BlobReader, BlobWriter, ZipReader, type FileEntry } from "@zip.js/zip.js";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 import {
@@ -9,6 +9,7 @@ import {
   IMAGE_EXTENSIONS,
   withRar,
 } from "../services/archiveReaderService";
+import { extractSevenZip, hasSevenZipSignature } from "../services/sevenZip";
 import { readImageSize, type PageSize } from "./imageSize";
 
 /** Páginas de layout fixo (quadrinhos e PDF), entregues sob demanda. */
@@ -17,8 +18,10 @@ export interface PageSource {
   readonly sizes: readonly PageSize[];
   /** Endereço de uma imagem pronta, para quadrinhos. */
   image?(index: number): Promise<string>;
-  /** Página desenhada na largura pedida, para PDFs. */
-  canvas?(index: number, width: number): Promise<HTMLCanvasElement>;
+  /** Página desenhada na largura pedida, para PDFs. `ahead` cede a vez às páginas à vista. */
+  canvas?(index: number, width: number, ahead?: boolean): Promise<HTMLCanvasElement>;
+  /** Página em boa resolução para procurar e recortar balões. Quem pede fecha a imagem. */
+  bitmap(index: number): Promise<ImageBitmap>;
   thumbnail(index: number): Promise<string>;
   dispose(): void;
 }
@@ -29,8 +32,14 @@ const HEADER_BYTES = 256 * 1024;
 const MAX_PAGES = 5000;
 const MAX_RAR_BYTES = 1.5 * 1024 * 1024 * 1024;
 const THUMBNAIL_WIDTH = 176;
+const BITMAP_WIDTH = 2400;
 const IMAGE_CACHE = 14;
-const CANVAS_CACHE = 6;
+/** Duas folhas duplas adiante, uma atrás e a que está à vista. */
+const CANVAS_CACHE = 8;
+/** Páginas de PDF com as imagens já abertas, por leitor. */
+const DECODED_PAGES = 4;
+/** Acima disto, um segundo leitor ocuparia memória demais. */
+const MAX_SHARED_PDF = 200 * 1024 * 1024;
 const MAX_CANVAS_PIXELS = 16_000_000;
 const fallbackSize: PageSize = { width: 1000, height: 1540 };
 
@@ -98,6 +107,12 @@ function comicSource(
       images.set(key, url);
       url.catch(() => images.remove(key));
       return url;
+    },
+    async bitmap(index) {
+      const blob = await readPage(index);
+      return sizes[index].width > BITMAP_WIDTH
+        ? createImageBitmap(blob, { resizeWidth: BITMAP_WIDTH, resizeQuality: "high" })
+        : createImageBitmap(blob);
     },
     thumbnail(index) {
       let thumbnail = thumbnails.get(index);
@@ -241,14 +256,42 @@ async function openRarComic(archive: Blob, onProgress: SourceProgress): Promise<
   });
 }
 
+/** Alguns CBR são 7-Zip com outro nome. */
+async function openSevenZipComic(archive: Blob, onProgress: SourceProgress): Promise<PageSource> {
+  const pages: { name: string; blob: Blob; size: PageSize }[] = [];
+  const pending: Promise<void>[] = [];
+  await extractSevenZip(archive, IMAGE_EXTENSIONS, (name, bytes, total) => {
+    const blob = new Blob([bytes], { type: getImageType(name) });
+    const size = readImageSize(bytes);
+    const page = { name, blob, size: size ?? fallbackSize };
+    pages.push(page);
+    if (!size) pending.push(decodedSize(blob).then((next) => void (page.size = next)));
+    onProgress(Math.round((pages.length / total) * 100));
+  });
+  await Promise.all(pending);
+  requirePages(pages.length, "CBR");
+  pages.sort((first, second) => comparePageNames(first.name, second.name));
+  return comicSource(
+    pages.map(({ size }) => size),
+    async (index) => pages[index].blob,
+    () => pages.splice(0),
+  );
+}
+
+/** Menor primeiro: o que está à vista, os balões, as próximas páginas e as miniaturas. */
+const Priority = { visible: 0, balloons: 1, ahead: 2, thumbnail: 3 } as const;
+type Priority = (typeof Priority)[keyof typeof Priority];
+
 async function openPdf(file: Blob, onProgress: SourceProgress): Promise<PageSource> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-  const task = pdfjs.getDocument({
-    data: await file.arrayBuffer(),
-    wasmUrl: `${import.meta.env.BASE_URL}pdfjs/`,
-    canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4,
-  });
+  const load = async () =>
+    pdfjs.getDocument({
+      data: await file.arrayBuffer(),
+      wasmUrl: `${import.meta.env.BASE_URL}pdfjs/`,
+      canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4,
+    });
+  const task = await load();
   let pdf: PDFDocumentProxy;
   const sizes: PageSize[] = [];
   try {
@@ -274,8 +317,70 @@ async function openPdf(file: Blob, onProgress: SourceProgress): Promise<PageSour
     throw error;
   }
 
-  async function draw(index: number, width: number) {
-    const page = await pdf.getPage(index + 1);
+  // Abrir uma imagem JPEG 2000 leva até meio segundo; desenhá-la de novo é imediato.
+  // Dois leitores dividem as páginas, e cada um guarda as últimas que abriu.
+  interface Reader {
+    pdf: PDFDocumentProxy;
+    busy: boolean;
+    decoded: PDFPageProxy[];
+  }
+  interface Job {
+    index: number;
+    width: number;
+    priority: Priority;
+    since: number;
+    resolve: (canvas: HTMLCanvasElement) => void;
+    reject: (error: unknown) => void;
+  }
+  const readers: Reader[] = [{ pdf, busy: false, decoded: [] }];
+  const jobs: Job[] = [];
+  let closed = false;
+  let second: PDFDocumentLoadingTask | undefined;
+  if (file.size <= MAX_SHARED_PDF && pdf.numPages > 1) {
+    void load()
+      .then(async (next) => {
+        second = next;
+        if (closed) return next.destroy();
+        const copy = await next.promise;
+        readers.push({ pdf: copy, busy: false, decoded: [] });
+        work();
+      })
+      .catch(() => {
+        // Sem o segundo leitor, o primeiro dá conta sozinho.
+      });
+  }
+
+  function work() {
+    if (closed) return;
+    for (const [position, reader] of readers.entries()) {
+      if (reader.busy) continue;
+      // Páginas vizinhas caem em leitores diferentes e abrem ao mesmo tempo.
+      const mine = jobs.filter(({ index }) => index % readers.length === position);
+      if (mine.length === 0) continue;
+      // Com a mesma prioridade, valem os pedidos mais novos, que são os da página atual;
+      // os que chegaram juntos seguem na ordem.
+      const urgent = Math.min(...mine.map(({ priority }) => priority));
+      const equals = mine.filter(({ priority }) => priority === urgent);
+      const newest = equals.at(-1)!.since;
+      const job = equals.find(({ since }) => newest - since < 60)!;
+      jobs.splice(jobs.indexOf(job), 1);
+      reader.busy = true;
+      void paint(reader, job.index, job.width)
+        .then(job.resolve, job.reject)
+        .finally(() => {
+          reader.busy = false;
+          work();
+        });
+    }
+  }
+  const draw = (index: number, width: number, priority: Priority) =>
+    new Promise<HTMLCanvasElement>((resolve, reject) => {
+      jobs.push({ index, width, priority, since: performance.now(), resolve, reject });
+      work();
+    });
+
+  async function paint(reader: Reader, index: number, width: number) {
+    const page = await reader.pdf.getPage(index + 1);
     const base = page.getViewport({ scale: 1 });
     const limit = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
     const viewport = page.getViewport({ scale: Math.min(width / base.width, limit) });
@@ -283,7 +388,11 @@ async function openPdf(file: Blob, onProgress: SourceProgress): Promise<PageSour
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
     await page.render({ canvas, viewport }).promise;
-    page.cleanup();
+    const { decoded } = reader;
+    const known = decoded.indexOf(page);
+    if (known >= 0) decoded.splice(known, 1);
+    decoded.push(page);
+    if (decoded.length > DECODED_PAGES) decoded.shift()!.cleanup();
     return canvas;
   }
 
@@ -301,19 +410,31 @@ async function openPdf(file: Blob, onProgress: SourceProgress): Promise<PageSour
   return {
     count: pdf.numPages,
     sizes,
-    canvas(index, width) {
+    canvas(index, width, ahead = false) {
       const key = `${index}@${width}`;
       const cached = canvases.get(key);
-      if (cached) return cached;
-      const canvas = draw(index, width);
+      if (cached) {
+        // A página que estava só sendo adiantada chegou à tela: passa à frente.
+        const job = jobs.find((item) => item.index === index && item.width === width && item.priority === Priority.ahead);
+        if (job && !ahead) Object.assign(job, { priority: Priority.visible, since: performance.now() });
+        return cached;
+      }
+      const canvas = draw(index, width, ahead ? Priority.ahead : Priority.visible);
       canvases.set(key, canvas);
       canvas.catch(() => canvases.remove(key));
       return canvas;
     },
+    async bitmap(index) {
+      const canvas = await draw(index, BITMAP_WIDTH, Priority.balloons);
+      const bitmap = await createImageBitmap(canvas);
+      canvas.width = 0;
+      canvas.height = 0;
+      return bitmap;
+    },
     thumbnail(index) {
       let thumbnail = thumbnails.get(index);
       if (!thumbnail) {
-        thumbnail = draw(index, THUMBNAIL_WIDTH * 1.5).then(shrink);
+        thumbnail = draw(index, THUMBNAIL_WIDTH * 1.5, Priority.thumbnail).then(shrink);
         thumbnails.set(index, thumbnail);
       }
       return thumbnail;
@@ -321,7 +442,10 @@ async function openPdf(file: Blob, onProgress: SourceProgress): Promise<PageSour
     dispose() {
       canvases.clear();
       thumbnails.forEach(revoke);
+      closed = true;
+      jobs.splice(0).forEach(({ reject }) => reject(new Error("A obra foi fechada.")));
       void task.destroy();
+      void second?.destroy();
     },
   };
 }
@@ -333,5 +457,6 @@ export async function openPageSource(
 ): Promise<PageSource> {
   if (format === "pdf") return openPdf(file, onProgress);
   // Muitos arquivos .cbr são, na verdade, ZIP.
-  return (await hasZipSignature(file)) ? openZipComic(file, onProgress) : openRarComic(file, onProgress);
+  if (await hasZipSignature(file)) return openZipComic(file, onProgress);
+  return (await hasSevenZipSignature(file)) ? openSevenZipComic(file, onProgress) : openRarComic(file, onProgress);
 }

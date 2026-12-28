@@ -157,6 +157,21 @@ body {
   animation: rise 180ms cubic-bezier(0.2, 0.75, 0.25, 1);
 }
 
+/* A espera só aparece quando a página demora de verdade. */
+.page-wait {
+  animation: balloon-shade 200ms 250ms ease-out backwards;
+}
+
+@keyframes balloon-shade {
+  from {
+    opacity: 0;
+  }
+}
+
+.balloon-shade {
+  animation: balloon-shade 200ms ease-out;
+}
+
 .turn-fade {
   animation: page-fade 140ms ease-out;
 }

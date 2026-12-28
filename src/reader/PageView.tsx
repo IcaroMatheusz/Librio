@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ImageOff } from "lucide-react";
+import { ImageOff, LoaderCircle } from "lucide-react";
 
 import type { PageSize } from "./imageSize";
 import { pixelWidth } from "./layout";
@@ -62,6 +62,7 @@ function ImagePage({ source, index, onFail }: { source: PageSource; index: numbe
 function CanvasPage({ source, index, size, onFail }: PageViewProps & { onFail: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
+  const [ready, setReady] = useState(false);
   const fail = useRef(onFail);
   const width = pixelWidth(size.width);
   useEffect(() => {
@@ -77,6 +78,7 @@ function CanvasPage({ source, index, size, onFail }: PageViewProps & { onFail: (
             canvas.height = page.height;
             canvas.getContext("2d")?.drawImage(page, 0, 0);
             drawn.current = true;
+            setReady(true);
           },
           () => active && !drawn.current && fail.current(),
         );
@@ -88,5 +90,14 @@ function CanvasPage({ source, index, size, onFail }: PageViewProps & { onFail: (
       window.clearTimeout(timer);
     };
   }, [index, source, width]);
-  return <canvas ref={ref} role="img" aria-label={`Página ${index + 1}`} className="block size-full bg-white" />;
+  return (
+    <>
+      <canvas ref={ref} role="img" aria-label={`Página ${index + 1}`} className={`block size-full ${ready ? "bg-white" : ""}`} />
+      {!ready && (
+        <span aria-hidden="true" className="page-wait absolute inset-0 grid place-items-center text-[#8b93a7]">
+          <LoaderCircle size={28} className="animate-spin" />
+        </span>
+      )}
+    </>
+  );
 }

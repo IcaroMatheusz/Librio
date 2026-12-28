@@ -1,0 +1,24 @@
+/** Posição de um balão, em frações da página. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Balão pronto para crescer: o recorte ocupa exatamente a área da posição. */
+export interface Balloon extends Box {
+  /** Posição original, sem a margem do recorte. */
+  box: Box;
+  picture: ImageBitmap;
+}
+
+export interface FindRequest {
+  id: number;
+  page: ImageBitmap;
+  rtl: boolean;
+  /** Balões já corrigidos à mão: só precisam ser recortados. */
+  boxes?: Box[];
+}
+
+export type FindReply = { id: number; balloons: Balloon[] } | { id: number; error: string };

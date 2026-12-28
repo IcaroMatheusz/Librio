@@ -14,7 +14,18 @@ export interface ReaderSettings {
   turn: PageTurn;
   /** Largura da coluna no modo Rolagem, em % da janela. */
   scrollWidth: number;
+  /** Leitura guiada: cada avanço aumenta o próximo balão. */
+  balloons: boolean;
+  /** Quantas vezes o balão cresce. */
+  balloonScale: number;
 }
+
+export const BALLOON_SIZES = [
+  { scale: 1.5, label: "Pequeno" },
+  { scale: 2.5, label: "Médio" },
+  { scale: 3, label: "Grande" },
+  { scale: 4, label: "Enorme" },
+];
 
 const KEY = "librio:reader-settings:v2";
 const MODES_KEY = "librio:reader-modes:v1";
@@ -27,6 +38,8 @@ const defaults: ReaderSettings = {
   backdrop: "ink",
   turn: "fade",
   scrollWidth: 60,
+  balloons: false,
+  balloonScale: 2.5,
 };
 
 const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
@@ -36,6 +49,8 @@ const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
   fit: ["page", "width"],
   backdrop: ["ink", "black", "paper"],
   turn: ["none", "fade", "slide"],
+  balloons: [true, false],
+  balloonScale: BALLOON_SIZES.map(({ scale }) => scale),
 };
 
 function read(key: string): Record<string, unknown> {

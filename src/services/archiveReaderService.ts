@@ -1,6 +1,8 @@
 import { BlobReader, BlobWriter, ZipReader, type FileEntry } from "@zip.js/zip.js";
 import unrarWasmUrl from "node-unrar-js/esm/js/unrar.wasm?url";
 
+import { extractSevenZip, hasSevenZipSignature } from "./sevenZip";
+
 export const IMAGE_EXTENSIONS = /\.(avif|bmp|gif|jpe?g|png|webp)$/i;
 const MAX_COVER_SIZE = 50 * 1024 * 1024;
 
@@ -97,10 +99,27 @@ async function extractFirstCbzPage(archive: Blob, onProgress?: ArchiveProgress):
   }
 }
 
+async function extractFirstSevenZipPage(archive: Blob, onProgress?: ArchiveProgress): Promise<ArchivePage> {
+  onProgress?.(0, 1);
+  let page: ArchivePage | undefined;
+  await extractSevenZip(
+    archive,
+    IMAGE_EXTENSIONS,
+    (name, bytes) => {
+      page = { name, blob: new Blob([bytes], { type: getImageType(name) }) };
+    },
+    true,
+  );
+  if (!page) throw new Error("Este CBR não contém páginas de imagem compatíveis.");
+  onProgress?.(1, 1);
+  return page;
+}
+
 async function extractFirstCbrPage(archive: Blob, onProgress?: ArchiveProgress): Promise<ArchivePage> {
   if (await hasZipSignature(archive)) {
     return extractFirstCbzPage(archive, onProgress);
   }
+  if (await hasSevenZipSignature(archive)) return extractFirstSevenZipPage(archive, onProgress);
 
   onProgress?.(0, 1);
   return withRar(archive, (extractor) => {
@@ -140,7 +159,8 @@ export async function extractFirstComicPage(
   archive: Blob,
   onProgress?: ArchiveProgress,
 ): Promise<ArchivePage> {
-  if (fileType === "CBZ") return extractFirstCbzPage(archive, onProgress);
-  if (fileType === "CBR") return extractFirstCbrPage(archive, onProgress);
+  // A extensão nem sempre diz a verdade: quem decide é o conteúdo.
+  if (fileType === "CBZ" && (await hasZipSignature(archive))) return extractFirstCbzPage(archive, onProgress);
+  if (fileType === "CBZ" || fileType === "CBR") return extractFirstCbrPage(archive, onProgress);
   throw new Error("Este formato não é um arquivo de quadrinhos compatível.");
 }

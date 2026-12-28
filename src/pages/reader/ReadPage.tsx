@@ -364,6 +364,7 @@ function Reading({
       {opened.kind === "pages" ? (
         <FixedReader
           source={opened.source}
+          work={entry.key}
           initialPage={positionInChapter(count, entry.checkpoint.page, entry.checkpoint.percent, edge) - 1}
           title={entry.title}
           subtitle={subtitle}
