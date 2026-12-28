@@ -1,8 +1,12 @@
-import type { Balloon, Box } from "./types";
+import type { Balloon, Box, Halo } from "./types";
 
 const ANALYSIS = 200;
 const TOLERANCE = 46;
 const OUTLINE = 3;
+/** Largura da faixa desfocada em volta do balão, em fração do lado maior do recorte. */
+const HALO_BAND = 0.055;
+/** Quanto a faixa escurece a página (1 = nada). */
+const HALO_BRIGHTNESS = 0.7;
 
 /**
  * Recorta o balão pelo contorno; sem contorno claro, usa um retângulo arredondado.
@@ -31,20 +35,70 @@ export function cutOut(page: ImageBitmap, box: Box, shaped = true): Balloon {
   }
   context.globalCompositeOperation = "destination-in";
   const shape = outline(page, left, top, width, height);
-  if (shape) {
-    context.imageSmoothingQuality = "high";
-    context.drawImage(shape, 0, 0, width, height);
-  } else {
-    context.beginPath();
-    context.roundRect(0, 0, width, height, Math.min(width, height) * 0.12);
-    context.fill();
-  }
+  const drawShape = (target: OffscreenCanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
+    if (shape) {
+      target.imageSmoothingQuality = "high";
+      target.drawImage(shape, x, y, w, h);
+    } else {
+      target.beginPath();
+      target.roundRect(x, y, w, h, Math.min(w, h) * 0.12);
+      target.fill();
+    }
+  };
+  drawShape(context, 0, 0, width, height);
   return {
     box,
     x: left / page.width,
     y: top / page.height,
     width: width / page.width,
     height: height / page.height,
+    picture: canvas.transferToImageBitmap(),
+    halo: halo(page, left, top, width, height, drawShape),
+  };
+}
+
+/**
+ * A faixa em volta do balão, com a própria página borrada e um pouco mais escura.
+ * Segue a forma do recorte, aumentada e com a borda suave. Sem `filter` no canvas, não há faixa.
+ */
+function halo(
+  page: ImageBitmap,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  drawShape: (target: OffscreenCanvasRenderingContext2D, x: number, y: number, w: number, h: number) => void,
+): Halo | undefined {
+  const band = Math.max(4, Math.round(Math.max(width, height) * HALO_BAND));
+  const W = width + 2 * band;
+  const H = height + 2 * band;
+  const mask = new OffscreenCanvas(W, H).getContext("2d");
+  const canvas = new OffscreenCanvas(W, H);
+  const context = canvas.getContext("2d");
+  if (!mask || !context || !("filter" in context)) return undefined;
+
+  // A forma cresce até cobrir a faixa, e o desfoque deixa a borda de fora macia.
+  mask.filter = `blur(${band * 0.35}px)`;
+  drawShape(mask, band * 0.3, band * 0.3, width + band * 1.4, height + band * 1.4);
+  mask.filter = "none";
+
+  // Desenha um pouco além da faixa para o desfoque não clarear a borda.
+  const reach = Math.round(band * 0.6);
+  const sx = Math.max(0, left - band - reach);
+  const sy = Math.max(0, top - band - reach);
+  const sw = Math.min(page.width, left + width + band + reach) - sx;
+  const sh = Math.min(page.height, top + height + band + reach) - sy;
+  context.filter = `blur(${band * 0.45}px) brightness(${HALO_BRIGHTNESS})`;
+  context.drawImage(page, sx, sy, sw, sh, sx - (left - band), sy - (top - band), sw, sh);
+  context.filter = "none";
+  context.globalCompositeOperation = "destination-in";
+  context.drawImage(mask.canvas, 0, 0);
+
+  return {
+    x: (left - band) / page.width,
+    y: (top - band) / page.height,
+    width: W / page.width,
+    height: H / page.height,
     picture: canvas.transferToImageBitmap(),
   };
 }

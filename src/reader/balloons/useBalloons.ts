@@ -60,7 +60,10 @@ export function useBalloons(
       worker.current = undefined;
       busy.current = false;
       queue.current = [];
-      found.forEach((balloons) => balloons.forEach(({ picture }) => picture.close()));
+      found.forEach((balloons) => balloons.forEach(({ picture, halo }) => {
+        picture.close();
+        halo?.picture.close();
+      }));
       found.clear();
       errors.current = 0;
       setPages(new Map());
@@ -78,7 +81,10 @@ export function useBalloons(
       for (const old of found.keys()) {
         if (found.size <= KEEP) break;
         if (queue.current.includes(old)) continue;
-        found.get(old)!.forEach(({ picture }) => picture.close());
+        found.get(old)!.forEach(({ picture, halo }) => {
+        picture.close();
+        halo?.picture.close();
+      });
         found.delete(old);
       }
       setPages(new Map(found));

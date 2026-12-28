@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ImageOff, LoaderCircle } from "lucide-react";
+import { ImageOff } from "lucide-react";
 
 import type { Box } from "./balloons/types";
 import type { PageSize } from "./imageSize";
@@ -46,6 +46,36 @@ export function PageView({ source, index, size, crop }: PageViewProps & { crop?:
   );
 }
 
+/**
+ * Enquanto a página não chega: uma cópia pequena dela, borrada, no lugar exato, e o anel lilás
+ * só se a espera passar de um instante. Nada pula quando a página fica pronta.
+ */
+function PageWait({ source, index }: { source: PageSource; index: number }) {
+  const [preview, setPreview] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    // Uma página que chega logo nem pede a miniatura.
+    const timer = window.setTimeout(() => {
+      source.thumbnail(index).then(
+        (url) => active && setPreview(url),
+        () => {},
+      );
+    }, 120);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [index, source]);
+  return (
+    <span aria-hidden="true" className="absolute inset-0 overflow-hidden">
+      {preview && <img src={preview} alt="" draggable={false} className="page-preview enter absolute inset-0 size-full object-fill" />}
+      <span className="page-wait absolute inset-0 grid place-items-center">
+        <span className="page-ring" />
+      </span>
+    </span>
+  );
+}
+
 function ImagePage({ source, index, onFail }: { source: PageSource; index: number; onFail: () => void }) {
   const [url, setUrl] = useState<string>();
   const fail = useRef(onFail);
@@ -69,7 +99,9 @@ function ImagePage({ source, index, onFail }: { source: PageSource; index: numbe
       onError={onFail}
       className="block size-full select-none"
     />
-  ) : null;
+  ) : (
+    <PageWait source={source} index={index} />
+  );
 }
 
 function CanvasPage({ source, index, size, onFail }: PageViewProps & { onFail: () => void }) {
@@ -106,11 +138,7 @@ function CanvasPage({ source, index, size, onFail }: PageViewProps & { onFail: (
   return (
     <>
       <canvas ref={ref} role="img" aria-label={`Página ${index + 1}`} className={`block size-full ${ready ? "bg-white" : ""}`} />
-      {!ready && (
-        <span aria-hidden="true" className="page-wait absolute inset-0 grid place-items-center text-[#8b93a7]">
-          <LoaderCircle size={28} className="animate-spin" />
-        </span>
-      )}
+      {!ready && <PageWait source={source} index={index} />}
     </>
   );
 }

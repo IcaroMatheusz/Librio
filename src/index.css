@@ -172,6 +172,54 @@ body {
   animation: balloon-shade 200ms ease-out;
 }
 
+/* Destaque do balão: brilho lilás que segue o recorte, ou só a sombra quando o contorno borrado faz o papel. */
+.balloon-glow {
+  filter: drop-shadow(0 0 2px rgb(166 133 255 / 0.95)) drop-shadow(0 0 14px rgb(166 133 255 / 0.7))
+    drop-shadow(0 6px 18px rgb(0 0 0 / 0.45));
+}
+
+.balloon-lift {
+  filter: drop-shadow(0 6px 18px rgb(0 0 0 / 0.55));
+}
+
+/* Página carregando: uma cópia pequena borrada no lugar e um anel lilás se a espera passar de um instante. */
+.page-preview {
+  filter: blur(14px) saturate(1.1);
+  transform: scale(1.04);
+}
+
+.page-ring {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 3px solid rgb(166 133 255 / 0.22);
+  border-top-color: #a685ff;
+  box-shadow: 0 0 18px rgb(166 133 255 / 0.35);
+  animation: page-ring 900ms linear infinite;
+}
+
+@keyframes page-ring {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Capas em esqueleto enquanto a estante chega. */
+.skeleton {
+  background: linear-gradient(100deg, var(--l-surface) 30%, var(--l-raised) 50%, var(--l-surface) 70%);
+  background-size: 300% 100%;
+  animation: skeleton 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 .turn-fade {
   animation: page-fade 140ms ease-out;
 }

@@ -24,7 +24,6 @@ import { shelfTiles } from "@shared/shelfGrouping";
 import { supportedFormats } from "@shared/types";
 import { featuredVolumeLimit, findVolumes } from "@shared/volumeShelf";
 
-import spawnReading from "../../../mobile/assets/spawn-reading.webp";
 import { ContinueReading } from "../../components/shelf/ContinueReading";
 import { ShelfTile } from "../../components/shelf/ShelfTile";
 import { VolumeTile } from "../../components/shelf/VolumeTile";
@@ -181,7 +180,7 @@ export default function LibraryPage() {
         <LibrarySkeleton />
       ) : isEmpty ? (
         <EmptyState
-          art={spawnReading}
+          wizard="reading"
           title="A estante está esperando a primeira obra"
           actions={
             <>
@@ -410,11 +409,14 @@ export default function LibraryPage() {
 
 function LibrarySkeleton() {
   return (
-    <div role="status" aria-label="Carregando o acervo" className="mt-8 animate-pulse">
-      <div className="h-52 rounded-2xl bg-surface" />
+    <div role="status" aria-label="Carregando o acervo" className="mt-8">
+      <div className="skeleton h-52 rounded-2xl" />
       <div className="mt-10 grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-5">
         {Array.from({ length: 12 }, (_, index) => (
-          <div key={index} className="aspect-2/3 rounded-md bg-surface" />
+          <div key={index}>
+            <div className="skeleton aspect-2/3 rounded-md" style={{ animationDelay: `${(index % 6) * 90}ms` }} />
+            <div className="skeleton mt-2.5 h-3 w-3/4 rounded-full" />
+          </div>
         ))}
       </div>
     </div>

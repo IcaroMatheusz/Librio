@@ -15,8 +15,9 @@ interface BarsProps {
   footer: ReactNode;
 }
 
+// Vidro: as barras deixam a página aparecer, borrada, por baixo delas.
 const bar =
-  "absolute inset-x-0 z-20 bg-desk text-ink transition-[opacity,transform] duration-200 ease-out";
+  "absolute inset-x-0 z-20 bg-desk/80 text-ink backdrop-blur-xl backdrop-saturate-150 transition-[opacity,transform] duration-200 ease-out";
 
 export function ReaderBars({
   chrome,
@@ -107,11 +108,21 @@ export function ReaderPanel({
       <section
         data-reader-layer
         aria-label={label}
-        className="enter absolute top-14 right-3 z-30 max-h-[calc(100dvh-9rem)] w-[min(22rem,calc(100vw-1.5rem))] space-y-4 overflow-y-auto rounded-xl border border-line bg-raised p-4 text-ink shadow-lg shadow-black/25"
+        className="enter absolute top-14 right-3 z-30 max-h-[calc(100dvh-9rem)] w-[min(22rem,calc(100vw-1.5rem))] space-y-4 overflow-y-auto rounded-xl border border-line bg-raised/90 p-4 text-ink shadow-lg shadow-black/25 backdrop-blur-xl backdrop-saturate-150"
       >
         {children}
       </section>
     </>
+  );
+}
+
+/** Uma seção do painel, com o título em versalete e as opções juntas embaixo. */
+export function PanelSection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="space-y-3 border-t border-line pt-3.5 first:border-t-0 first:pt-0">
+      <h2 className="text-[11px] font-bold tracking-[0.08em] text-mute uppercase">{label}</h2>
+      {children}
+    </section>
   );
 }
 

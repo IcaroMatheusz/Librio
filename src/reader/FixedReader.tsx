@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -36,10 +36,11 @@ import { buildSheets, fitsDouble, measureSheet, percentAt, pixelWidth, sheetOf, 
 import { PageGrid, PageThumb } from "./PageGrid";
 import { PageSlider } from "./PageSlider";
 import type { PageSource } from "./pageSource";
+import { flipPage, placePages, type PlacedPage } from "./pageFlip";
 import { PageView } from "./PageView";
 import { ProgressChip } from "./ProgressChip";
-import { PanelGroup, ReaderBars, ReaderPanel } from "./ReaderChrome";
-import { ComfortOptions, DimOption, ScrollSpeedOption, TouchOptions } from "./ReaderOptions";
+import { PanelGroup, PanelSection, ReaderBars, ReaderPanel } from "./ReaderChrome";
+import { BalloonLookOption, ComfortOptions, DimOption, ProgressOption, ScrollSpeedOption, TouchOptions } from "./ReaderOptions";
 import { BALLOON_SIZES, type ReaderSettings } from "./readerSettings";
 import { ReturnSpot } from "./ReturnSpot";
 import { ScrollPages, type ScrollPagesHandle } from "./ScrollPages";
@@ -152,6 +153,25 @@ export function FixedReader({
   );
   const current = sheetOf(sheets, page);
   const sheet = sheets[current];
+
+  // Folhear: a folha que sai continua viva fora da árvore e gira por cima da nova.
+  const sheetNode = useRef<HTMLDivElement>(null);
+  const leaving = useRef<{ key: string; pages: PlacedPage[] }>(undefined);
+  const sheetKey = sheet?.join("-") ?? "";
+  useLayoutEffect(() => {
+    const node = sheetNode.current;
+    const host = frame.current;
+    const previous = leaving.current;
+    leaving.current = node ? { key: sheetKey, pages: placePages(node) } : undefined;
+    if (turn !== "flip" || scrolling || zoom !== 1 || !node || !host || !previous || previous.key === sheetKey) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    return flipPage({ host, from: previous.pages, to: node, forward: direction * (manga ? -1 : 1) > 0 });
+    // A posição da folha muda com a janela; o giro só acontece quando ela troca.
+  }, [sheetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const node = sheetNode.current;
+    if (node && leaving.current) leaving.current.pages = placePages(node);
+  }, [view, zoom, fit]);
   // O corte de bordas fica de fora dos modos guiados: os balões e quadros são medidos na página inteira.
   const cropping = settings.crop && !guided && !scrolling;
   const nearby = useMemo(
@@ -557,13 +577,14 @@ export function FixedReader({
           <div className="grid min-h-full w-max min-w-full place-items-center">
             <div
               key={current}
+              ref={sheetNode}
               style={
                 {
                   "--turn": direction * (manga ? -1 : 1),
                   transform: pinch.previewScale === 1 ? undefined : `scale(${pinch.previewScale})`,
                 } as React.CSSProperties
               }
-              className={`relative flex ${manga ? "flex-row-reverse" : ""} ${turn === "none" ? "" : `turn-${turn}`}`}
+              className={`relative flex ${manga ? "flex-row-reverse" : ""} ${turn === "none" || turn === "flip" ? "" : `turn-${turn}`}`}
             >
               {sheet.map((index, position) => (
                 <PageView key={index} source={source} index={index} size={measured[position]} crop={cropping ? cropOf(index) : undefined} />
@@ -593,6 +614,7 @@ export function FixedReader({
           size={measured[sheet.indexOf(shownBalloon.index)]}
           clearBars={panel === "balloons"}
           shade={balloonShade}
+          look={panelMode ? "blur" : settings.balloonLook}
         />
       )}
       {guided && (finder.failed || (spotAt >= 0 && !shownBalloon)) && (
@@ -714,136 +736,158 @@ export function FixedReader({
       {panel === "display" && (
         <ReaderPanel label="Opções de exibição" chrome={chrome} onClose={closePanel}>
           {scrolling ? (
-            <>
+            <PanelSection label="Leitura">
               <PanelGroup label={`Largura da coluna: ${scrollWidth}%`}>
-              <input
-                type="range"
-                min={30}
-                max={100}
-                step={5}
-                value={scrollWidth}
-                aria-label="Largura da coluna"
-                onChange={(event) => update({ scrollWidth: Number(event.target.value) })}
-                className="w-full accent-accent"
-              />
+                <input
+                  type="range"
+                  min={30}
+                  max={100}
+                  step={5}
+                  value={scrollWidth}
+                  aria-label="Largura da coluna"
+                  onChange={(event) => update({ scrollWidth: Number(event.target.value) })}
+                  className="w-full accent-accent"
+                />
               </PanelGroup>
               <ScrollSpeedOption settings={settings} update={update} />
-            </>
+            </PanelSection>
           ) : (
             <>
-              <PanelGroup label="Ajuste da página">
-                <Segmented
-                  label="Ajuste da página"
-                  className="w-full"
-                  value={fit}
-                  onChange={(value) => update({ fit: value })}
-                  options={[
-                    { value: "page", label: "Inteira", icon: RectangleVertical },
-                    { value: "width", label: "Largura", icon: MoveHorizontal },
-                    { value: "height", label: "Altura" },
-                    { value: "original", label: "Original" },
-                  ]}
-                />
-                <p className="mt-1.5 text-xs leading-snug text-mute">
-                  {
+              <PanelSection label="Leitura">
+                <PanelGroup label="Ajuste da página">
+                  <Segmented
+                    label="Ajuste da página"
+                    className="w-full"
+                    value={fit}
+                    onChange={(value) => update({ fit: value })}
+                    options={[
+                      { value: "page", label: "Inteira", icon: RectangleVertical },
+                      { value: "width", label: "Largura", icon: MoveHorizontal },
+                      { value: "height", label: "Altura" },
+                      { value: "original", label: "Original" },
+                    ]}
+                  />
+                  <p className="mt-1.5 text-xs leading-snug text-mute">
                     {
-                      page: "A página cabe inteira na tela.",
-                      width: "A página ocupa a largura e você rola para baixo.",
-                      height: "A página ocupa a altura; páginas largas rolam para o lado.",
-                      original: "O tamanho do arquivo, sem ampliar nem reduzir.",
-                    }[fit]
+                      {
+                        page: "A página cabe inteira na tela.",
+                        width: "A página ocupa a largura e você rola para baixo.",
+                        height: "A página ocupa a altura; páginas largas rolam para o lado.",
+                        original: "O tamanho do arquivo, sem ampliar nem reduzir.",
+                      }[fit]
+                    }
+                  </p>
+                </PanelGroup>
+                <PanelGroup label="Folha dupla">
+                  <Segmented
+                    label="Folha dupla"
+                    className="w-full"
+                    value={spread}
+                    onChange={(value) => update({ spread: value })}
+                    options={[
+                      { value: "auto", label: "Automática" },
+                      { value: "on", label: "Sempre" },
+                      { value: "off", label: "Nunca" },
+                    ]}
+                  />
+                  <p className="mt-1.5 text-xs leading-snug text-mute">
+                    Automática mostra duas páginas quando cabem sem diminuir a altura. Páginas largas ficam sempre inteiras.
+                  </p>
+                </PanelGroup>
+                <PanelGroup label="Troca de página">
+                  <Segmented
+                    label="Troca de página"
+                    className="w-full"
+                    value={turn}
+                    onChange={(value) => update({ turn: value })}
+                    options={[
+                      { value: "none", label: "Direta" },
+                      { value: "fade", label: "Suave" },
+                      { value: "slide", label: "Deslizar" },
+                      { value: "flip", label: "Folhear" },
+                    ]}
+                  />
+                  {turn === "flip" && (
+                    <p className="mt-1.5 text-xs leading-snug text-mute">
+                      A página gira presa à lombada. Na folha dupla, ela vira como num livro.
+                    </p>
+                  )}
+                </PanelGroup>
+                <Switch
+                  label="Sombra de lombada"
+                  detail="Uma sombra no meio da folha dupla, como numa revista aberta."
+                  checked={settings.spine}
+                  onChange={(value) => update({ spine: value })}
+                />
+                <Switch
+                  label="Capa sozinha"
+                  detail="Desligue se os pares de páginas aparecerem trocados."
+                  checked={coverAlone}
+                  onChange={(value) => update({ coverAlone: value })}
+                />
+                <Switch
+                  label="Cortar bordas"
+                  detail={
+                    guided
+                      ? "Fica pausado no modo balões e quadro a quadro."
+                      : "Tira as margens brancas ou pretas da digitalização."
                   }
-                </p>
-              </PanelGroup>
-              <Switch
-                label="Cortar bordas"
-                detail={
-                  guided
-                    ? "Fica pausado no modo balões e quadro a quadro."
-                    : "Tira as margens brancas ou pretas da digitalização."
-                }
-                checked={settings.crop}
-                onChange={(value) => update({ crop: value })}
-              />
-              <PanelGroup label="Página dupla">
-                <Segmented
-                  label="Página dupla"
-                  className="w-full"
-                  value={spread}
-                  onChange={(value) => update({ spread: value })}
-                  options={[
-                    { value: "auto", label: "Automática" },
-                    { value: "on", label: "Sempre" },
-                    { value: "off", label: "Nunca" },
-                  ]}
+                  checked={settings.crop}
+                  onChange={(value) => update({ crop: value })}
                 />
-                <p className="mt-1.5 text-xs leading-snug text-mute">
-                  Automática mostra duas páginas quando cabem sem diminuir a altura. Páginas largas ficam sempre inteiras.
-                </p>
-              </PanelGroup>
-              <Switch
-                label="Sombra de lombada"
-                detail="Uma sombra no meio da página dupla, como numa revista aberta."
-                checked={settings.spine}
-                onChange={(value) => update({ spine: value })}
-              />
-              <Switch
-                label="Capa sozinha"
-                detail="Desligue se os pares de páginas aparecerem trocados."
-                checked={coverAlone}
-                onChange={(value) => update({ coverAlone: value })}
-              />
-              <PanelGroup label="Troca de página">
-                <Segmented
-                  label="Troca de página"
-                  className="w-full"
-                  value={turn}
-                  onChange={(value) => update({ turn: value })}
-                  options={[
-                    { value: "none", label: "Direta" },
-                    { value: "fade", label: "Suave" },
-                    { value: "slide", label: "Deslizar" },
-                  ]}
-                />
-              </PanelGroup>
-              <TouchOptions settings={settings} update={update} onPreview={zones.show} />
+              </PanelSection>
+              {balloonMode && (
+                <PanelSection label="Balão">
+                  <BalloonLookOption settings={settings} update={update} />
+                </PanelSection>
+              )}
+              {panelMode && (
+                <PanelSection label="Quadro a quadro">
+                  <Switch
+                    label="Escurecer em volta"
+                    detail="Deixa o resto da página na sombra enquanto o quadro aparece."
+                    checked={balloonShade}
+                    onChange={(value) => update({ balloonShade: value })}
+                  />
+                </PanelSection>
+              )}
+              <PanelSection label="Toques">
+                <TouchOptions settings={settings} update={update} onPreview={zones.show} />
+              </PanelSection>
             </>
           )}
-          <PanelGroup label="Fundo">
-            <Segmented
-              label="Fundo"
-              className="w-full"
-              value={backdrop}
-              onChange={(value) => update({ backdrop: value })}
-              options={[
-                { value: "ink", label: "Nanquim" },
-                { value: "black", label: "Preto" },
-                { value: "paper", label: "Papel" },
-              ]}
-            />
-          </PanelGroup>
-          {panelMode && (
-            <Switch
-              label="Escurecer o fundo dos quadros"
-              detail="Deixa o resto da página na sombra enquanto o quadro aparece."
-              checked={balloonShade}
-              onChange={(value) => update({ balloonShade: value })}
-            />
-          )}
-          <DimOption settings={settings} update={update} />
-          <ComfortOptions settings={settings} update={update} editions={inCollection} />
-          <button
-            type="button"
-            onClick={() => setPanel("help")}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-soft hover:bg-hover"
-          >
-            <Keyboard aria-hidden="true" size={16} />
-            Atalhos do teclado
-          </button>
+          <PanelSection label="Tela">
+            <PanelGroup label="Fundo">
+              <Segmented
+                label="Fundo"
+                className="w-full"
+                value={backdrop}
+                onChange={(value) => update({ backdrop: value })}
+                options={[
+                  { value: "ink", label: "Nanquim" },
+                  { value: "black", label: "Preto" },
+                  { value: "paper", label: "Papel" },
+                ]}
+              />
+            </PanelGroup>
+            <DimOption settings={settings} update={update} />
+          </PanelSection>
+          <PanelSection label="Comportamento">
+            <ProgressOption settings={settings} update={update} basis={remaining?.basis} />
+            <ComfortOptions settings={settings} update={update} editions={inCollection} />
+            <button
+              type="button"
+              onClick={() => setPanel("help")}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-soft hover:bg-hover"
+            >
+              <Keyboard aria-hidden="true" size={16} />
+              Atalhos do teclado
+            </button>
+          </PanelSection>
         </ReaderPanel>
       )}
       {panel === "balloons" && balloonMode && (
-        <ReaderPanel label="Tamanho dos balões" chrome={chrome} onClose={closePanel}>
+        <ReaderPanel label="Balões" chrome={chrome} onClose={closePanel}>
           <PanelGroup label="Tamanho dos balões">
             <Segmented
               label="Tamanho dos balões"
@@ -856,12 +900,7 @@ export function FixedReader({
               Quanto cada balão cresce quando chega a vez dele. A página continua do mesmo tamanho.
             </p>
           </PanelGroup>
-          <Switch
-            label="Escurecer o fundo"
-            detail="Deixa o resto da página na sombra enquanto o balão aparece."
-            checked={balloonShade}
-            onChange={(value) => update({ balloonShade: value })}
-          />
+          <BalloonLookOption settings={settings} update={update} />
           <button
             type="button"
             onClick={editBalloons}

@@ -11,6 +11,13 @@ export interface Balloon extends Box {
   /** Posição original, sem a margem do recorte. */
   box: Box;
   picture: ImageBitmap;
+  /** Faixa borrada em volta do balão, em frações da página. Pode passar das bordas dela. */
+  halo?: Halo;
+}
+
+/** A página borrada em volta do balão, para o destaque Desfoque. */
+export interface Halo extends Box {
+  picture: ImageBitmap;
 }
 
 export interface FindRequest {

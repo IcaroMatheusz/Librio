@@ -6,7 +6,9 @@ import { tapLayouts, type TapLayout } from "@shared/tapZones";
 import type { PageFit, ReadingMode, SpreadPreference } from "./layout";
 
 export type ReaderBackdrop = "ink" | "black" | "paper";
-export type PageTurn = "none" | "fade" | "slide";
+export type PageTurn = "none" | "fade" | "slide" | "flip";
+/** Como o balão em destaque se separa da página: brilho lilás ou um contorno borrado. */
+export type BalloonLook = "glow" | "blur";
 
 export interface ReaderSettings {
   mode: ReadingMode;
@@ -23,6 +25,8 @@ export interface ReaderSettings {
   balloonScale: number;
   /** Escurece a página em volta do balão em destaque. */
   balloonShade: boolean;
+  /** Destaque do balão: brilho lilás ou contorno desfocado. */
+  balloonLook: BalloonLook;
   /** Onde cada toque ou clique na página volta, avança ou mostra o menu. */
   tapLayout: TapLayout;
   /** Troca os lados de voltar e avançar. */
@@ -66,6 +70,7 @@ const defaults: ReaderSettings = {
   balloons: false,
   balloonScale: 2.5,
   balloonShade: true,
+  balloonLook: "glow",
   tapLayout: "sides",
   tapInverted: false,
   progressView: "time",
@@ -87,10 +92,11 @@ const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
   coverAlone: [true, false],
   fit: ["page", "width", "height", "original"],
   backdrop: ["ink", "black", "paper"],
-  turn: ["none", "fade", "slide"],
+  turn: ["none", "fade", "slide", "flip"],
   balloons: [true, false],
   balloonScale: BALLOON_SIZES.map(({ scale }) => scale),
   balloonShade: [true, false],
+  balloonLook: ["glow", "blur"],
   tapLayout: tapLayouts,
   tapInverted: [true, false],
   autoHide: [true, false],
