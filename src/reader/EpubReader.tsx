@@ -8,14 +8,27 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AArrowDown, AArrowUp, BookOpen, ChevronLeft, ChevronRight, Pause, Play, ScrollText, SlidersHorizontal, Undo2, Zap } from "lucide-react";
+import { AArrowDown, AArrowUp, BookOpen, ChevronLeft, ChevronRight, Map as MapIcon, Pause, Play, ScrollText, SlidersHorizontal, Undo2, Zap } from "lucide-react";
 import { chapterShare, type ProgressFacts } from "@shared/progressViews";
+import {
+  isReadingAlign,
+  isReadingMargin,
+  isReadingTheme,
+  readingThemeLabels,
+  readingThemeList,
+  readingThemes,
+  type ReadingAlign,
+  type ReadingMargin,
+  type ReadingTheme,
+} from "@shared/readingThemes";
 import { tapAction } from "@shared/tapZones";
 
 import type { EpubContentNode, EpubDocument } from "../services/epubReaderService";
-import { IconButton, Segmented, Select } from "../ui/controls";
+import { Button, IconButton, Segmented, Select } from "../ui/controls";
 import { useAppTheme } from "../ui/theme";
 import { firstVisibleWord, wordRect, wordsOf } from "./epubText";
+import { BookMap } from "./BookMap";
+import { ChapterSlider } from "./ChapterSlider";
 import { ProgressChip } from "./ProgressChip";
 import { PanelGroup, ReaderBars, ReaderPanel } from "./ReaderChrome";
 import { ComfortOptions, DimOption, ScrollSpeedOption, TouchOptions } from "./ReaderOptions";
@@ -39,8 +52,16 @@ interface TextStyle {
   family: Family;
   leading: Leading;
   columns: "auto" | "one";
+  theme: ReadingTheme;
+  margin: ReadingMargin;
+  align: ReadingAlign;
 }
 const leadings: Record<Leading, number> = { compact: 1.5, normal: 1.75, wide: 2.05 };
+/** Largura máxima do texto, em pixels, com uma e com duas colunas. Margem larga é coluna estreita. */
+const widths: Record<ReadingMargin, [number, number]> = { small: [860, 1400], normal: [700, 1240], large: [560, 1040] };
+const scrollWidths: Record<ReadingMargin, string> = { small: "54rem", normal: "44rem", large: "36rem" };
+const DEFAULT_FONT = 19;
+const defaultStyle: TextStyle = { family: "serif", leading: "normal", columns: "auto", theme: "app", margin: "normal", align: "start" };
 
 function loadStyle(): TextStyle {
   let saved: Partial<TextStyle> = {};
@@ -53,12 +74,15 @@ function loadStyle(): TextStyle {
     family: saved.family === "sans" ? "sans" : "serif",
     leading: saved.leading && saved.leading in leadings ? saved.leading : "normal",
     columns: saved.columns === "one" ? "one" : "auto",
+    theme: isReadingTheme(saved.theme) ? saved.theme : "app",
+    margin: isReadingMargin(saved.margin) ? saved.margin : "normal",
+    align: isReadingAlign(saved.align) ? saved.align : "start",
   };
 }
 
 function loadFontSize(): number {
   const size = Number(localStorage.getItem(FONT_KEY));
-  return size >= 14 && size <= 32 ? size : 19;
+  return size >= 14 && size <= 32 ? size : DEFAULT_FONT;
 }
 
 function renderContent(nodes: EpubContentNode[]): ReactNode {
@@ -93,6 +117,8 @@ interface EpubReaderProps {
   remaining?: { time: string; basis: string; seconds: number };
   editions: ReactNode;
   inCollection: boolean;
+  /** Cor de fundo do tema de leitura, para a moldura da janela acompanhar. */
+  onBackground?: (color: string | undefined) => void;
 }
 
 export function EpubReader({
@@ -110,6 +136,7 @@ export function EpubReader({
   remaining,
   editions,
   inCollection,
+  onBackground,
 }: EpubReaderProps) {
   const { mode, tapLayout, tapInverted, dim } = settings;
   const onMode = (next: ReaderSettings["mode"]) => update({ mode: next });
@@ -138,6 +165,7 @@ export function EpubReader({
   const [style, setStyle] = useState(loadStyle);
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight });
   const [panel, setPanel] = useState(false);
+  const [map, setMap] = useState(false);
   const [rsvp, setRsvp] = useState<false | "paused" | "playing">(false);
   const [atEnd, setAtEnd] = useState(false);
   /** Palavra de onde um salto saiu, para voltar a ela. */
@@ -167,7 +195,7 @@ export function EpubReader({
   }, []);
 
   const columns = style.columns === "auto" && view.width >= 1040 && view.width > view.height ? 2 : 1;
-  const textWidth = Math.floor(Math.min(view.width - (view.width < 640 ? 40 : 128), columns === 2 ? 1240 : 700));
+  const textWidth = Math.floor(Math.min(view.width - (view.width < 640 ? 40 : 128), widths[style.margin][columns === 2 ? 1 : 0]));
   const pageStep = textWidth + GAP;
   const articleOf = (index: number) => viewport.current?.querySelector(`[data-chapter="${index}"]`) ?? undefined;
 
@@ -297,6 +325,20 @@ export function EpubReader({
     setStyle(next);
     localStorage.setItem(STYLE_KEY, JSON.stringify(next));
   }
+  function restoreStyle() {
+    changeStyle(defaultStyle);
+    setFontSize(DEFAULT_FONT);
+    localStorage.setItem(FONT_KEY, String(DEFAULT_FONT));
+  }
+  const palette = style.theme === "app" ? undefined : readingThemes[style.theme];
+  useEffect(() => onBackground?.(palette?.background), [onBackground, palette]);
+  // O tema muda só a página do livro; as barras continuam com as cores do app.
+  const pageColors = palette && ({
+    background: palette.background,
+    "--l-soft": palette.text,
+    "--l-ink": palette.heading,
+    "--l-mute": palette.muted,
+  } as React.CSSProperties);
 
   useEffect(() => {
     if (rsvp) return;
@@ -343,6 +385,7 @@ export function EpubReader({
   const current = book.chapters[chapter];
   const closePanel = useCallback(() => setPanel(false), []);
   const chapterEnd = starts[chapter] + chapterWords[chapter].length;
+  const chapterTitles = book.chapters.map(({ title: name }) => name);
   const progress: ProgressFacts = {
     position: screen.index + 1,
     total: screen.count,
@@ -354,6 +397,7 @@ export function EpubReader({
   };
   const textCss = {
     fontSize,
+    textAlign: style.align === "justify" ? ("justify" as const) : undefined,
     lineHeight: leadings[style.leading],
     fontFamily: style.family === "serif" ? "Georgia, 'Iowan Old Style', 'Times New Roman', serif" : "inherit",
   };
@@ -370,6 +414,7 @@ export function EpubReader({
     >
       <div
         className="size-full"
+        style={pageColors}
         onClick={(event) => {
           if (window.getSelection()?.toString()) return;
           if (zones.shown) zones.hide();
@@ -381,7 +426,7 @@ export function EpubReader({
       >
         {scrolling ? (
           <div ref={viewport} onScroll={onScroll} onLoadCapture={relayout} className="size-full overflow-y-auto">
-            <div className="mx-auto max-w-[44rem] px-5 py-24" style={textCss}>
+            <div className="mx-auto px-5 py-24" style={{ ...textCss, maxWidth: scrollWidths[style.margin] }}>
               {book.chapters.map(({ id, content }, index) => (
                 <article key={id} data-chapter={index} className="epub-text mb-20">
                   {renderContent(content)}
@@ -444,6 +489,7 @@ export function EpubReader({
                 </option>
               ))}
             </Select>
+            <IconButton label="Mapa do livro" icon={MapIcon} onClick={() => setMap(true)} />
             <IconButton label="Diminuir o texto" hint="−" icon={AArrowDown} disabled={fontSize <= 14} onClick={() => changeFont(-1)} />
             <IconButton label="Aumentar o texto" hint="+" icon={AArrowUp} disabled={fontSize >= 32} onClick={() => changeFont(1)} />
             {scrolling && (
@@ -466,21 +512,19 @@ export function EpubReader({
               {percent}%
               <IconButton label={reversed ? "Voltar" : "Avançar"} icon={ChevronRight} onClick={() => turn(reversed ? -1 : 1)} />
             </span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, total - 1)}
-              value={word}
-              dir={reversed ? "rtl" : "ltr"}
-              aria-label="Posição no livro"
-              aria-valuetext={`${percent}%, ${current.title}`}
-              onChange={(event) => {
+            <ChapterSlider
+              word={word}
+              total={total}
+              starts={starts}
+              titles={chapterTitles}
+              reversed={reversed}
+              valueText={`${percent}%, ${current.title}`}
+              chapterAt={chapterAt}
+              onChange={(target) => {
                 remember();
-                const target = Number(event.target.value);
                 const index = chapterAt(target);
                 openChapter(index, target - starts[index]);
               }}
-              className="h-7 min-w-32 flex-1 accent-accent"
             />
             <span className="flex items-center gap-3 text-xs text-mute">
               {status}
@@ -506,18 +550,41 @@ export function EpubReader({
               ]}
             />
           </PanelGroup>
-          <PanelGroup label="Tema">
-            <Segmented
-              label="Tema"
-              className="w-full"
-              value={theme}
-              onChange={setTheme}
-              options={[
-                { value: "dark", label: "Escuro" },
-                { value: "light", label: "Papel" },
-              ]}
-            />
+          <PanelGroup label="Tema da página">
+            <div role="group" aria-label="Tema da página" className="grid grid-cols-3 gap-1.5">
+              {readingThemeList.map((value) => {
+                const colors = value === "app" ? undefined : readingThemes[value];
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={style.theme === value}
+                    onClick={() => changeStyle({ theme: value })}
+                    style={colors && { background: colors.background, color: colors.heading }}
+                    className={`min-h-10 rounded-lg border px-2 text-[13px] font-semibold ${
+                      style.theme === value ? "border-accent ring-2 ring-accent/40" : "border-line"
+                    } ${colors ? "" : "bg-canvas text-ink"}`}
+                  >
+                    {readingThemeLabels[value]}
+                  </button>
+                );
+              })}
+            </div>
           </PanelGroup>
+          {style.theme === "app" && (
+            <PanelGroup label="Tema do app">
+              <Segmented
+                label="Tema do app"
+                className="w-full"
+                value={theme}
+                onChange={setTheme}
+                options={[
+                  { value: "dark", label: "Escuro" },
+                  { value: "light", label: "Papel" },
+                ]}
+              />
+            </PanelGroup>
+          )}
           <PanelGroup label="Fonte">
             <Segmented
               label="Fonte"
@@ -550,6 +617,31 @@ export function EpubReader({
           )}
           <DimOption settings={settings} update={update} />
           <ComfortOptions settings={settings} update={update} editions={inCollection} />
+          <PanelGroup label="Margens">
+            <Segmented
+              label="Margens"
+              className="w-full"
+              value={style.margin}
+              onChange={(margin) => changeStyle({ margin })}
+              options={[
+                { value: "small", label: "Estreitas" },
+                { value: "normal", label: "Normais" },
+                { value: "large", label: "Largas" },
+              ]}
+            />
+          </PanelGroup>
+          <PanelGroup label="Alinhamento">
+            <Segmented
+              label="Alinhamento"
+              className="w-full"
+              value={style.align}
+              onChange={(align) => changeStyle({ align })}
+              options={[
+                { value: "start", label: "À esquerda" },
+                { value: "justify", label: "Justificado" },
+              ]}
+            />
+          </PanelGroup>
           {!scrolling && (
             <PanelGroup label="Colunas">
               <Segmented
@@ -564,9 +656,27 @@ export function EpubReader({
               />
             </PanelGroup>
           )}
+          <Button variant="quiet" className="w-full" onClick={restoreStyle}>
+            Voltar ao padrão
+          </Button>
         </ReaderPanel>
       )}
 
+      {map && (
+        <BookMap
+          titles={chapterTitles}
+          starts={starts}
+          lengths={chapterWords.map((words) => words.length)}
+          word={word}
+          secondsPerWord={remaining && total - word > 0 && remaining.seconds > 0 ? remaining.seconds / (total - word) : 0.3}
+          onClose={() => setMap(false)}
+          onPick={(index) => {
+            setMap(false);
+            if (index !== chapter) remember();
+            openChapter(index);
+          }}
+        />
+      )}
       {rsvp && (
         <RsvpOverlay
           key={chapter}

@@ -211,6 +211,7 @@ function Reading({
   const chrome = useReaderChrome(settings.autoHide);
   const { report, remaining, syncFailed } = useReadingSession(entry, context, shelf.account, shelf.sync);
   const [leaving, setLeaving] = useState<-1 | 1>();
+  const [epubBackground, setEpubBackground] = useState<string>();
 
   const editions = useMemo(() => (context ? editionsIn(shelf, context) : []), [context, shelf]);
   const index = editions.findIndex(({ key }) => key === entry.key);
@@ -256,6 +257,7 @@ function Reading({
   const isEpub = opened.kind === "epub";
   useEffect(() => {
     if (chrome.visible) paintWindow(windowColors[theme]);
+    else if (isEpub && epubBackground) paintWindow({ color: epubBackground, symbolColor: "#8C84A3" });
     else if (isEpub) {
       paintWindow(theme === "dark" ? { color: "#171A27", symbolColor: "#90A1B9" } : { color: "#FFFAF0", symbolColor: "#79716B" });
     } else {
@@ -267,7 +269,7 @@ function Reading({
         }[backdrop],
       );
     }
-  }, [backdrop, chrome.visible, isEpub, theme]);
+  }, [backdrop, chrome.visible, epubBackground, isEpub, theme]);
   useEffect(() => () => applyTheme(), []);
 
   const { betweenEditions } = settings;
@@ -400,6 +402,7 @@ function Reading({
           remaining={remaining}
           editions={switcher}
           inCollection={editions.length > 1}
+          onBackground={setEpubBackground}
         />
       )}
       {leaving && (
