@@ -364,6 +364,122 @@ html:has(.site) {
   text-underline-offset: 0.3em;
 }
 
+/* Novidades de cada versão */
+.site-versions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 3rem 0 3.5rem;
+}
+
+.site-versions-head h1 {
+  font-size: clamp(2.5rem, 5vw, 4rem);
+  font-weight: 900;
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.site-versions-head p {
+  margin-top: 1rem;
+  font-size: 1.1875rem;
+  color: #cad5e2;
+}
+
+.site-version {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: 1.5rem 3rem;
+  padding: 3rem 0;
+  border-top: 1px solid #34384d;
+}
+
+.site-version-side {
+  position: sticky;
+  top: 2rem;
+  align-self: start;
+}
+
+.site-version-number {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: #c4b4ff;
+}
+
+.site-version-number a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.site-version time {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.9375rem;
+  color: #a9b6cb;
+}
+
+.site-version-files {
+  display: flex;
+  gap: 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.site-version-files a {
+  padding: 0.5rem 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.site-version-notes {
+  max-width: 44rem;
+}
+
+.site-version h2 {
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.site-version h3 {
+  margin-top: 1.5rem;
+  font-weight: 700;
+  color: #fee685;
+}
+
+.site-version ul {
+  margin-top: 0.5rem;
+  padding-left: 1.15rem;
+  list-style: disc;
+  color: #dbe3ee;
+}
+
+.site-version li {
+  padding: 0.2rem 0;
+}
+
+.site-version li::marker {
+  color: #a685ff;
+}
+
+.site-version-new {
+  margin-bottom: 3rem;
+  padding: 1.75rem;
+  border-radius: 1.25rem;
+  background: #2e2358;
+  font-weight: 600;
+}
+
+.site-version-new .site-actions {
+  margin-top: 1.25rem;
+}
+
 /* Boas-vindas da estante */
 .site-welcome {
   --dot: rgb(196 180 255 / 0.4);
@@ -405,6 +521,24 @@ html:has(.site) {
 }
 
 @media (max-width: 860px) {
+  .site-versions-head {
+    padding: 1.5rem 0 2.5rem;
+  }
+
+  .site-versions-head .site-wizard {
+    width: 6rem;
+    flex: none;
+  }
+
+  .site-version {
+    grid-template-columns: 1fr;
+    padding: 2.25rem 0;
+  }
+
+  .site-version-side {
+    position: static;
+  }
+
   .site-wide {
     display: none !important;
   }

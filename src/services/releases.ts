@@ -5,6 +5,15 @@ export const RELEASES_URL = "https://github.com/IcaroMatheusz/Librio/releases/la
 /** O nome do APK não muda entre versões, então este endereço vale mesmo sem consultar o GitHub. */
 export const LATEST_APK_URL = `${RELEASES_URL}/download/Librio-Android.apk`;
 
+/** Novidades de cada versão, no próprio site. */
+export const VERSIONS_PATH = "/versoes";
+
+/** Endereços dos instaladores de uma versão. Os nomes são definidos em .github/workflows/desktop-release.yml. */
+export function releaseFiles(version: string): Required<Release> {
+  const base = `https://github.com/IcaroMatheusz/Librio/releases/download/v${version}`;
+  return { version, desktop: `${base}/Librio-Setup-${version}.exe`, android: `${base}/Librio-Android.apk` };
+}
+
 export interface Release {
   version: string;
   desktop?: string;

@@ -5,13 +5,13 @@ import appPhone from "../../assets/site/app-celular.webp";
 import appDesktop from "../../assets/site/app-desktop.webp";
 import flash from "../../assets/site/flash.webp";
 import spawn from "../../assets/site/spawn.webp";
-import { LATEST_APK_URL, RELEASES_URL, type Release } from "../../services/releases";
+import { LATEST_APK_URL, VERSIONS_PATH, type Release } from "../../services/releases";
 import "./site.css";
 
 export function DownloadLink({ release, app }: { release?: Release; app: "desktop" | "android" }) {
   const Icon = app === "desktop" ? Monitor : Smartphone;
   return (
-    <a href={release?.[app] ?? (app === "android" ? LATEST_APK_URL : RELEASES_URL)} className={`site-button ${app === "desktop" ? "site-lilac" : "site-gold"}`}>
+    <a href={release?.[app] ?? (app === "android" ? LATEST_APK_URL : VERSIONS_PATH)} className={`site-button ${app === "desktop" ? "site-lilac" : "site-gold"}`}>
       <Icon aria-hidden="true" size={20} />
       Baixar para {app === "desktop" ? "Windows" : "Android"}
     </a>

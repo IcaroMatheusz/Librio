@@ -1,5 +1,8 @@
+import { Link } from "react-router-dom";
+
 import AppPanels from "../../components/site/AppPanels";
 import { useRelease } from "../../hooks/useRelease";
+import { VERSIONS_PATH } from "../../services/releases";
 
 export default function SiteDownload() {
   const release = useRelease();
@@ -8,7 +11,10 @@ export default function SiteDownload() {
       <h1 className="text-2xl font-extrabold tracking-tight">Leve o Librio com você</h1>
       <p className="mt-2 max-w-[60ch] text-soft">
         Entre com a mesma conta e ligue “Sincronizar a leitura” nos dois aparelhos.
-        {release?.version && ` Versão ${release.version}.`}
+        {release?.version && ` Versão ${release.version}.`}{" "}
+        <Link to={VERSIONS_PATH} className="font-semibold text-accent-text underline underline-offset-4">
+          Ver o que mudou
+        </Link>
       </p>
       <AppPanels release={release} />
     </div>

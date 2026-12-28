@@ -16,6 +16,7 @@ import ErrorScreen from "./pages/error/ErrorScreen";
 import Details from "./pages/library/DetailsPage";
 import Library from "./pages/library/LibraryPage";
 import Volumes from "./pages/library/VolumesPage";
+import { VERSIONS_PATH } from "./services/releases";
 import { ShelfProvider } from "./shelf/ShelfProvider";
 import { useShelf } from "./shelf/shelfContext";
 import { ToastProvider } from "./ui/Toasts";
@@ -30,6 +31,7 @@ const Download =
     ? lazy(() => import("./pages/download/DownloadPage"))
     : lazy(() => import("./pages/download/SiteDownload"));
 const Landing = import.meta.env.VITE_ELECTRON_BUILD ? undefined : lazy(() => import("./pages/landing/LandingPage"));
+const Versions = import.meta.env.VITE_ELECTRON_BUILD ? undefined : lazy(() => import("./pages/versions/VersionsPage"));
 
 function LegacyReader({ prefix }: { prefix: "cloud" | "device" }) {
   const { bookId = "" } = useParams();
@@ -61,6 +63,7 @@ function OpenRequests() {
 export default function App() {
   const Router = window.librioDesktop ? HashRouter : BrowserRouter;
   const landing = Landing && !window.librioDesktop;
+  const versions = Versions && !window.librioDesktop;
   return (
     <DesktopUpdateProvider>
       <AuthProvider>
@@ -72,6 +75,7 @@ export default function App() {
               <Suspense fallback={<Loading />}>
                 <Routes>
                   {landing && <Route path="/" element={<Landing />} />}
+                  {versions && <Route path={VERSIONS_PATH} element={<Versions />} />}
                   <Route element={<PublicOnlyRoute />}>
                     <Route path={loginPath} element={<Login />} />
                     <Route path="/register" element={<Register />} />

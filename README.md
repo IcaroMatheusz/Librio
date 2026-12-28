@@ -233,12 +233,21 @@ Repita os passos acima usando uma versão maior, por exemplo `0.1.1` ou `0.2.0`,
 e uma nova tag (`v0.1.1` ou `v0.2.0`). Evite sobrescrever ou reutilizar tags de
 releases existentes.
 
+### Escrever as novidades da versão
+
+A página `/versoes` do site mostra o que mudou em cada versão. Antes de criar a
+tag, acrescente a nova versão no topo da lista em
+[`src/pages/versions/versions.ts`](./src/pages/versions/versions.ts), com data,
+título e mudanças. Ela só aparece no site depois que os instaladores são
+publicados. Se a lista ficar para trás, a página avisa que a versão saiu e
+mostra os downloads dela, sem as novidades.
+
 ### Disponibilizar o download no site
 
 A página de downloads consulta a release mais recente no GitHub. Quando
 encontra um instalador Windows `.exe` com `Setup` no nome, exibe um botão para
-baixá-lo. Se ainda não houver uma release publicada, a página direciona para
-a área de releases do GitHub.
+baixá-lo. Se ainda não houver uma release publicada, o botão leva à
+página `/versoes`.
 
 ## Atualizações automáticas
 

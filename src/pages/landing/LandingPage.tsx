@@ -1,12 +1,12 @@
 import { Link, Navigate } from "react-router-dom";
 
 import zatanna from "../../assets/site/zatanna.webp";
-import { BrandLogo } from "../../components/Brand";
 import AppPanels, { DownloadLink } from "../../components/site/AppPanels";
+import { SiteFoot, SiteTop } from "../../components/site/SiteFrame";
 import { Wizard } from "../../components/Wizard";
 import { useAuth } from "../../contexts/useAuth";
 import { useRelease } from "../../hooks/useRelease";
-import { RELEASES_URL } from "../../services/releases";
+import { VERSIONS_PATH } from "../../services/releases";
 
 export default function LandingPage() {
   const { accountId, isRecovering } = useAuth();
@@ -18,31 +18,17 @@ export default function LandingPage() {
   return (
     <div className="site" data-librio="dark">
       <title>Librio: livros, quadrinhos e mangás no mesmo lugar</title>
-      <a href="#conteudo" className="site-skip">
-        Pular para o conteúdo
-      </a>
-      <header className="site-top">
-        <Link to="/">
-          <BrandLogo />
+      <SiteTop>
+        <a href="#pc" className="site-wide">
+          No computador
+        </a>
+        <a href="#celular" className="site-wide">
+          No celular
+        </a>
+        <Link to={VERSIONS_PATH} className="site-wide">
+          Novidades
         </Link>
-        <nav aria-label="Principal">
-          <a href="#pc" className="site-wide">
-            No computador
-          </a>
-          <a href="#celular" className="site-wide">
-            No celular
-          </a>
-          {accountId ? (
-            <Link to="/library" className="site-enter">
-              Minha estante
-            </Link>
-          ) : (
-            <Link to="/login" className="site-enter">
-              Entrar
-            </Link>
-          )}
-        </nav>
-      </header>
+      </SiteTop>
       <main id="conteudo" tabIndex={-1}>
         <section className="site-panel site-hero" aria-labelledby="inicio-titulo">
           <div className="site-copy">
@@ -78,13 +64,10 @@ export default function LandingPage() {
           </Link>
         </section>
       </main>
-      <footer className="site-foot">
-        <p>
-          {release?.version && <>Versão {release.version}. </>}
-          <a href={RELEASES_URL}>Ver o que mudou</a>
-        </p>
-        <p>Personagens pertencem aos seus autores e editoras. O Librio não tem ligação com eles.</p>
-      </footer>
+      <SiteFoot>
+        {release?.version && <>Versão {release.version}. </>}
+        <Link to={VERSIONS_PATH}>Ver o que mudou</Link>
+      </SiteFoot>
     </div>
   );
 }
