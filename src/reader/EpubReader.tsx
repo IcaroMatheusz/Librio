@@ -8,16 +8,24 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AArrowDown, AArrowUp, BookOpen, ChevronLeft, ChevronRight, ScrollText, SlidersHorizontal, Undo2, Zap } from "lucide-react";
+import { AArrowDown, AArrowUp, BookOpen, ChevronLeft, ChevronRight, Pause, Play, ScrollText, SlidersHorizontal, Undo2, Zap } from "lucide-react";
+import { chapterShare, type ProgressFacts } from "@shared/progressViews";
+import { tapAction } from "@shared/tapZones";
 
 import type { EpubContentNode, EpubDocument } from "../services/epubReaderService";
 import { IconButton, Segmented, Select } from "../ui/controls";
 import { useAppTheme } from "../ui/theme";
 import { firstVisibleWord, wordRect, wordsOf } from "./epubText";
-import type { ReadingMode } from "./layout";
+import { ProgressChip } from "./ProgressChip";
 import { PanelGroup, ReaderBars, ReaderPanel } from "./ReaderChrome";
+import { ComfortOptions, DimOption, ScrollSpeedOption, TouchOptions } from "./ReaderOptions";
+import type { ReaderSettings } from "./readerSettings";
+import { ReturnSpot } from "./ReturnSpot";
 import { RsvpOverlay } from "./RsvpOverlay";
 import { activatesControl, isTyping } from "./shortcuts";
+import { TapZonesPreview } from "./TapZones";
+import { useAutoScroll } from "./useAutoScroll";
+import { useZonePreview } from "./useZonePreview";
 import { useFullscreen } from "./useFullscreen";
 import type { ReaderChrome } from "./useReaderChrome";
 
@@ -74,14 +82,17 @@ interface EpubReaderProps {
   initialWord: number | undefined;
   initialPercent: number;
   title: string;
-  mode: ReadingMode;
-  onMode: (mode: ReadingMode) => void;
+  settings: ReaderSettings;
+  update: (change: Partial<ReaderSettings>) => void;
   chrome: ReaderChrome;
   onBack: () => void;
   onPosition: (position: EpubPosition) => void;
   onLeave: (direction: -1 | 1) => void;
-  remaining: ReactNode;
+  /** Avisos como "Salvo aqui", ao lado do progresso. */
+  status: ReactNode;
+  remaining?: { time: string; basis: string; seconds: number };
   editions: ReactNode;
+  inCollection: boolean;
 }
 
 export function EpubReader({
@@ -89,15 +100,19 @@ export function EpubReader({
   initialWord,
   initialPercent,
   title,
-  mode,
-  onMode,
+  settings,
+  update,
   chrome,
   onBack,
   onPosition,
   onLeave,
+  status,
   remaining,
   editions,
+  inCollection,
 }: EpubReaderProps) {
+  const { mode, tapLayout, tapInverted, dim } = settings;
+  const onMode = (next: ReaderSettings["mode"]) => update({ mode: next });
   const chapterWords = useMemo(() => book.chapters.map(({ content }) => wordsOf(content)), [book]);
   const { starts, total } = useMemo(() => {
     const starts: number[] = [];
@@ -125,6 +140,9 @@ export function EpubReader({
   const [panel, setPanel] = useState(false);
   const [rsvp, setRsvp] = useState<false | "paused" | "playing">(false);
   const [atEnd, setAtEnd] = useState(false);
+  /** Palavra de onde um salto saiu, para voltar a ela. */
+  const [origin, setOrigin] = useState<number>();
+  const [autoScroll, setAutoScroll] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   /** Palavra (ou borda) que deve continuar na tela no próximo reposicionamento. */
@@ -133,6 +151,12 @@ export function EpubReader({
   const { theme, setTheme } = useAppTheme();
   const scrolling = mode === "scroll";
   const reversed = mode === "manga";
+  const zones = useZonePreview(tapLayout, tapInverted, reversed);
+  const scrollingOn = autoScroll && scrolling && !rsvp;
+  useAutoScroll(() => viewport.current, settings.scrollSpeed, scrollingOn, () => {
+    setAutoScroll(false);
+    onLeave(1);
+  });
 
   useEffect(() => {
     const element = frame.current;
@@ -293,6 +317,7 @@ export function EpubReader({
         F11: toggleFullscreen,
         h: chrome.toggle,
         v: () => setRsvp("paused"),
+        ...(scrolling ? { a: () => setAutoScroll((value) => !value) } : {}),
       };
       const action = actions[key];
       if (!action) return;
@@ -301,11 +326,32 @@ export function EpubReader({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [changeFont, chrome.toggle, reversed, rsvp, toggleFullscreen, turn]);
+  }, [changeFont, chrome.toggle, reversed, rsvp, scrolling, toggleFullscreen, turn]);
+
+  /** Saltos pelo sumário ou pela barra guardam o lugar de onde saíram. */
+  const remember = () => {
+    if (origin === undefined) setOrigin(word);
+  };
+  const goBackToOrigin = () => {
+    if (origin === undefined) return;
+    const index = chapterAt(origin);
+    setOrigin(undefined);
+    openChapter(index, origin - starts[index]);
+  };
 
   const wheelAt = useRef(0);
   const current = book.chapters[chapter];
   const closePanel = useCallback(() => setPanel(false), []);
+  const chapterEnd = starts[chapter] + chapterWords[chapter].length;
+  const progress: ProgressFacts = {
+    position: screen.index + 1,
+    total: screen.count,
+    percent,
+    time: remaining?.time,
+    chapterTime:
+      remaining && book.chapters.length > 1 ? chapterShare(remaining.seconds, chapterEnd - word, total - word) : undefined,
+    unit: "tela",
+  };
   const textCss = {
     fontSize,
     lineHeight: leadings[style.leading],
@@ -326,11 +372,11 @@ export function EpubReader({
         className="size-full"
         onClick={(event) => {
           if (window.getSelection()?.toString()) return;
+          if (zones.shown) zones.hide();
           if (scrolling) return chrome.toggle();
-          const position = event.clientX / view.width;
-          if (position < 0.3) turn(reversed ? 1 : -1);
-          else if (position > 0.7) turn(reversed ? -1 : 1);
-          else chrome.toggle();
+          const action = tapAction(event.clientX / view.width, event.clientY / view.height, tapLayout, tapInverted, reversed);
+          if (action === "menu") chrome.toggle();
+          else turn(action);
         }}
       >
         {scrolling ? (
@@ -367,6 +413,12 @@ export function EpubReader({
         )}
       </div>
 
+      {dim > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] bg-black" style={{ opacity: dim }} />}
+      {zones.shown && !scrolling && <TapZonesPreview layout={tapLayout} inverted={tapInverted} rtl={reversed} />}
+      {origin !== undefined && !rsvp && (
+        <ReturnSpot label="Voltar onde estava" onReturn={goBackToOrigin} onDismiss={() => setOrigin(undefined)} />
+      )}
+
       <ReaderBars
         chrome={chrome}
         title={title}
@@ -381,7 +433,10 @@ export function EpubReader({
               hideLabel
               className="mr-1 w-48"
               value={chapter}
-              onChange={(event) => openChapter(Number(event.target.value))}
+              onChange={(event) => {
+                remember();
+                openChapter(Number(event.target.value));
+              }}
             >
               {book.chapters.map(({ id, title: name }, index) => (
                 <option key={id} value={index}>
@@ -391,6 +446,15 @@ export function EpubReader({
             </Select>
             <IconButton label="Diminuir o texto" hint="−" icon={AArrowDown} disabled={fontSize <= 14} onClick={() => changeFont(-1)} />
             <IconButton label="Aumentar o texto" hint="+" icon={AArrowUp} disabled={fontSize >= 32} onClick={() => changeFont(1)} />
+            {scrolling && (
+              <IconButton
+                label={scrollingOn ? "Pausar a rolagem automática" : "Rolagem automática"}
+                hint="A"
+                icon={scrollingOn ? Pause : Play}
+                pressed={scrollingOn}
+                onClick={() => setAutoScroll(!scrollingOn)}
+              />
+            )}
             <IconButton label="Leitura rápida" hint="V" icon={Zap} onClick={() => setRsvp("paused")} />
             <IconButton label="Exibição" icon={SlidersHorizontal} pressed={panel} onClick={() => setPanel(!panel)} />
           </>
@@ -411,6 +475,7 @@ export function EpubReader({
               aria-label="Posição no livro"
               aria-valuetext={`${percent}%, ${current.title}`}
               onChange={(event) => {
+                remember();
                 const target = Number(event.target.value);
                 const index = chapterAt(target);
                 openChapter(index, target - starts[index]);
@@ -418,7 +483,8 @@ export function EpubReader({
               className="h-7 min-w-32 flex-1 accent-accent"
             />
             <span className="flex items-center gap-3 text-xs text-mute">
-              {remaining}
+              {status}
+              <ProgressChip facts={progress} view={settings.progressView} basis={remaining?.basis} onView={(progressView) => update({ progressView })} />
               {editions}
             </span>
           </div>
@@ -477,6 +543,13 @@ export function EpubReader({
               ]}
             />
           </PanelGroup>
+          {scrolling ? (
+            <ScrollSpeedOption settings={settings} update={update} />
+          ) : (
+            <TouchOptions settings={settings} update={update} onPreview={zones.show} />
+          )}
+          <DimOption settings={settings} update={update} />
+          <ComfortOptions settings={settings} update={update} editions={inCollection} />
           {!scrolling && (
             <PanelGroup label="Colunas">
               <Segmented

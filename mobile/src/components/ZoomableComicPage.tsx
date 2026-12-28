@@ -13,7 +13,7 @@ const zoomThreshold = 1.03;
 type Props = {
   children: ReactNode; aspectRatio: number; number: number; width: number; height: number; vertical: boolean; zoomed: boolean;
   zoomOwner: SharedValue<number>; scrollEnabled: SharedValue<boolean>; scrollGesture?: NativeGesture;
-  onTap: (x: number, width: number) => void; onZoomChange?: (zoomed: boolean) => void;
+  onTap: (x: number, width: number, y?: number, height?: number) => void; onZoomChange?: (zoomed: boolean) => void;
   onSwipe?: (direction: -1 | 1) => void; onZoomSettled?: (scale: number) => void;
 };
 
@@ -136,7 +136,7 @@ export function ZoomableComicPage({ children, aspectRatio, number, width, height
   const singleTap = useTapGesture({
     maxDistance: 12,
     onDeactivate: (event) => {
-      if (!event.canceled) scheduleOnRN(onTap, zoomOwner.value ? centerX : event.x, width);
+      if (!event.canceled) scheduleOnRN(onTap, zoomOwner.value ? centerX : event.x, width, zoomOwner.value ? centerY : event.y, height);
     },
   });
   const taps = useExclusiveGestures(doubleTap, singleTap);
@@ -150,7 +150,7 @@ export function ZoomableComicPage({ children, aspectRatio, number, width, height
     <GestureDetector gesture={gesture} touchAction={zoomed ? 'none' : vertical ? 'pan-y' : 'pan-x'}>
       <View accessible accessibilityRole="button" accessibilityLabel={`Página ${number}. Mostrar controles`}
         accessibilityHint="Use pinça ou dois toques para ajustar o zoom"
-        accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => onTap(centerX, width)}
+        accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => onTap(centerX, width, centerY, height)}
         style={[s.page, { width, height }]}>
         <Animated.View style={[StyleSheet.absoluteFill, animated]}>{children}</Animated.View>
       </View>

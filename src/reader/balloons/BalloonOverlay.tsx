@@ -14,6 +14,7 @@ export function BalloonOverlay({
   view,
   size,
   clearBars,
+  shade,
 }: {
   frame: RefObject<HTMLDivElement | null>;
   stage: RefObject<HTMLDivElement | null>;
@@ -24,6 +25,8 @@ export function BalloonOverlay({
   size: { width: number; height: number };
   /** Com o menu de tamanho aberto, o balão não fica atrás das barras. */
   clearBars: boolean;
+  /** Escurece o resto da página para o balão se destacar. */
+  shade: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const shown = useRef<Balloon>(undefined);
@@ -85,7 +88,7 @@ export function BalloonOverlay({
 
   return (
     <div data-reader-layer aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-      <div className="balloon-shade absolute inset-0 bg-black/50" />
+      {shade && <div className="balloon-shade absolute inset-0 bg-black/50" />}
       <canvas ref={canvas} className="absolute drop-shadow-[0_6px_18px_rgb(0_0_0/0.55)]" />
     </div>
   );

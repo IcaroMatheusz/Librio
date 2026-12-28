@@ -9,6 +9,8 @@ import {
   ListOrdered,
   MessageCircle,
   MoveHorizontal,
+  Pause,
+  Play,
   RectangleVertical,
   ScrollText,
   SlidersHorizontal,
@@ -16,6 +18,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+
+import type { ProgressFacts } from "@shared/progressViews";
+import { tapAction } from "@shared/tapZones";
 
 import { usePinchZoom } from "../hooks/usePinchZoom";
 import { isDesktopApp } from "../services/localBooksService";
@@ -25,16 +30,22 @@ import { BalloonEditor } from "./balloons/BalloonEditor";
 import { BalloonOverlay } from "./balloons/BalloonOverlay";
 import { useBalloons } from "./balloons/useBalloons";
 import { useCorrections } from "./balloons/useCorrections";
-import { buildSheets, fitsDouble, measureSheet, pixelWidth, sheetOf, type ReadingMode } from "./layout";
-import { PageGrid } from "./PageGrid";
+import { buildSheets, fitsDouble, measureSheet, percentAt, pixelWidth, sheetOf, type ReadingMode } from "./layout";
+import { PageGrid, PageThumb } from "./PageGrid";
 import { PageSlider } from "./PageSlider";
 import type { PageSource } from "./pageSource";
 import { PageView } from "./PageView";
+import { ProgressChip } from "./ProgressChip";
 import { PanelGroup, ReaderBars, ReaderPanel } from "./ReaderChrome";
+import { ComfortOptions, DimOption, ScrollSpeedOption, TouchOptions } from "./ReaderOptions";
 import { BALLOON_SIZES, type ReaderSettings } from "./readerSettings";
+import { ReturnSpot } from "./ReturnSpot";
 import { ScrollPages, type ScrollPagesHandle } from "./ScrollPages";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { activatesControl, isTyping } from "./shortcuts";
+import { TapZonesPreview } from "./TapZones";
+import { useAutoScroll } from "./useAutoScroll";
+import { useZonePreview } from "./useZonePreview";
 import { useFullscreen } from "./useFullscreen";
 import type { ReaderChrome } from "./useReaderChrome";
 
@@ -62,8 +73,13 @@ interface FixedReaderProps {
   onPosition: (page: number, lastVisible: number) => void;
   /** A leitura passou da última página (1) ou voltou antes da primeira (-1). */
   onLeave: (direction: -1 | 1) => void;
-  remaining: ReactNode;
+  /** Avisos como "Salvo aqui", ao lado do progresso. */
+  status: ReactNode;
+  /** Tempo que falta, pelo ritmo de quem lê. */
+  remaining?: { time: string; basis: string };
   editions: ReactNode;
+  /** A obra faz parte de uma coleção com outras edições. */
+  inCollection: boolean;
   endOfScroll: ReactNode;
 }
 
@@ -79,11 +95,13 @@ export function FixedReader({
   onBack,
   onPosition,
   onLeave,
+  status,
   remaining,
   editions,
+  inCollection,
   endOfScroll,
 }: FixedReaderProps) {
-  const { mode, spread, coverAlone, fit, backdrop, turn, scrollWidth, balloonScale } = settings;
+  const { mode, spread, coverAlone, fit, backdrop, turn, scrollWidth, balloonScale, balloonShade, tapLayout, tapInverted, dim } = settings;
   const [page, setPage] = useState(initialPage);
   const [atEnd, setAtEnd] = useState(false);
   const [direction, setDirection] = useState<-1 | 1>(1);
@@ -91,6 +109,9 @@ export function FixedReader({
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight });
   const [panel, setPanel] = useState<"display" | "balloons" | "pages" | "help" | null>(null);
   const [pageInput, setPageInput] = useState<string>();
+  /** Página de onde um salto saiu, para voltar a ela. */
+  const [origin, setOrigin] = useState<number>();
+  const [autoScroll, setAutoScroll] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const scroller = useRef<ScrollPagesHandle>(null);
@@ -101,6 +122,9 @@ export function FixedReader({
   const manga = mode === "manga";
   const canGuide = isDesktopApp();
   const guided = canGuide && settings.balloons && !scrolling;
+  const zones = useZonePreview(tapLayout, tapInverted, manga);
+  const scrollingOn = autoScroll && scrolling;
+  useAutoScroll(() => scroller.current?.element(), settings.scrollSpeed, scrollingOn, () => setAutoScroll(false));
 
   useEffect(() => {
     const element = frame.current;
@@ -131,6 +155,8 @@ export function FixedReader({
   const lastVisible = scrolling ? (atEnd ? source.count - 1 : page) : sheet[sheet.length - 1];
 
   useEffect(() => onPosition(page, lastVisible), [lastVisible, onPosition, page]);
+  // Chegar de novo ao lugar guardado, por qualquer caminho, já é ter voltado.
+  if (origin !== undefined && !scrolling && sheet.includes(origin)) setOrigin(undefined);
 
   // Modo balões: a folha atual primeiro, depois as próximas e a anterior.
   const balloonPages = useMemo(
@@ -184,6 +210,16 @@ export function FixedReader({
       }
     },
     [page, scrolling, sheets, source],
+  );
+
+  /** Saltos longos guardam o lugar de onde saíram. */
+  const jump = useCallback(
+    (next: number) => {
+      const target = Math.max(0, Math.min(source.count - 1, next));
+      if (Math.abs(target - page) > 2 && origin === undefined) setOrigin(page);
+      goTo(target);
+    },
+    [goTo, origin, page, source],
   );
 
   const step = useCallback(
@@ -303,8 +339,8 @@ export function FixedReader({
         PageDown: () => advance(1),
         PageUp: () => advance(-1),
         " ": () => (guided ? guide : advance)(event.shiftKey ? -1 : 1),
-        Home: () => goTo(0),
-        End: () => goTo(source.count - 1),
+        Home: () => jump(0),
+        End: () => jump(source.count - 1),
         "+": () => changeZoom(1.2),
         "=": () => changeZoom(1.2),
         "-": () => changeZoom(1 / 1.2),
@@ -322,6 +358,7 @@ export function FixedReader({
           requestAnimationFrame(() => pageField.current?.focus());
         },
         h: chrome.toggle,
+        ...(scrolling ? { a: () => setAutoScroll((value) => !value) } : {}),
         ...(canGuide ? { l: toggleBalloons } : {}),
         ...(guided ? { c: editBalloons } : {}),
         ...(shownBalloon ? { Escape: () => setSpot(undefined) } : {}),
@@ -335,7 +372,7 @@ export function FixedReader({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    advance, canGuide, changeZoom, chrome, coverAlone, double, editBalloons, fit, goTo, guide, guided, manga, move,
+    advance, canGuide, changeZoom, chrome, coverAlone, double, editBalloons, fit, guide, guided, jump, manga, move,
     scrolling, shownBalloon, source, toggleBalloons, toggleFullscreen, update,
   ]);
 
@@ -425,24 +462,32 @@ export function FixedReader({
     }
     const bounds = element.getBoundingClientRect();
     const position = (event.clientX - bounds.left) / element.clientWidth;
+    if (zones.shown) zones.hide();
     if (guided) {
       // Quase toda a tela avança; o lado de onde se vem volta, e o topo mostra os controles.
       if (event.clientY - bounds.top < element.clientHeight * 0.1) chrome.toggle();
       else guide((manga ? position > 0.75 : position < 0.25) ? -1 : 1);
       return;
     }
-    if (position < 0.3) step(manga ? 1 : -1);
-    else if (position > 0.7) step(manga ? -1 : 1);
-    else chrome.toggle();
+    const action = tapAction(position, (event.clientY - bounds.top) / element.clientHeight, tapLayout, tapInverted, manga);
+    if (action === "menu") chrome.toggle();
+    else step(action);
   }
 
   const pageLabel = scrolling || sheet.length === 1 ? String(page + 1) : `${sheet[0] + 1}–${sheet[sheet.length - 1] + 1}`;
   const closePanel = useCallback(() => setPanel(null), []);
+  const progress: ProgressFacts = {
+    position: lastVisible + 1,
+    total: source.count,
+    percent: percentAt(lastVisible, source.count),
+    time: remaining?.time,
+    unit: "página",
+  };
 
   function submitPage() {
     const value = Number.parseInt(pageInput ?? "", 10);
     setPageInput(undefined);
-    if (Number.isFinite(value)) goTo(value - 1);
+    if (Number.isFinite(value)) jump(value - 1);
   }
 
   const modes: { value: ReadingMode; label: string; icon: typeof BookOpen }[] = [
@@ -509,6 +554,9 @@ export function FixedReader({
         </div>
       )}
 
+      {dim > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] bg-black" style={{ opacity: dim }} />}
+      {zones.shown && !scrolling && !guided && <TapZonesPreview layout={tapLayout} inverted={tapInverted} rtl={manga} />}
+
       {shownBalloon && (
         <BalloonOverlay
           frame={frame}
@@ -519,6 +567,7 @@ export function FixedReader({
           view={view}
           size={measured[sheet.indexOf(shownBalloon.index)]}
           clearBars={panel === "balloons"}
+          shade={balloonShade}
         />
       )}
       {guided && (finder.failed || (spotAt >= 0 && !shownBalloon)) && (
@@ -561,6 +610,15 @@ export function FixedReader({
                   </button>
                 )}
               </span>
+            )}
+            {scrolling && (
+              <IconButton
+                label={scrollingOn ? "Pausar a rolagem automática" : "Rolagem automática"}
+                hint="A"
+                icon={scrollingOn ? Pause : Play}
+                pressed={scrollingOn}
+                onClick={() => setAutoScroll(!scrollingOn)}
+              />
             )}
             <IconButton label="Diminuir" hint="−" icon={ZoomOut} disabled={zoom <= MIN_ZOOM} onClick={() => changeZoom(1 / 1.2)} />
             <button
@@ -607,9 +665,10 @@ export function FixedReader({
               <span className="text-mute">de {source.count}</span>
               <IconButton label={manga ? "Página anterior" : "Próxima página"} icon={ChevronRight} onClick={() => step(manga ? -1 : 1)} />
             </div>
-            <PageSlider source={source} page={page} reversed={manga} onGo={goTo} />
+            <PageSlider source={source} page={page} reversed={manga} onGo={jump} />
             <div className="flex items-center gap-3 text-xs text-mute">
-              {remaining}
+              {status}
+              <ProgressChip facts={progress} view={settings.progressView} basis={remaining?.basis} onView={(progressView) => update({ progressView })} />
               {editions}
             </div>
           </div>
@@ -619,7 +678,8 @@ export function FixedReader({
       {panel === "display" && (
         <ReaderPanel label="Opções de exibição" chrome={chrome} onClose={closePanel}>
           {scrolling ? (
-            <PanelGroup label={`Largura da coluna: ${scrollWidth}%`}>
+            <>
+              <PanelGroup label={`Largura da coluna: ${scrollWidth}%`}>
               <input
                 type="range"
                 min={30}
@@ -630,7 +690,9 @@ export function FixedReader({
                 onChange={(event) => update({ scrollWidth: Number(event.target.value) })}
                 className="w-full accent-accent"
               />
-            </PanelGroup>
+              </PanelGroup>
+              <ScrollSpeedOption settings={settings} update={update} />
+            </>
           ) : (
             <>
               <PanelGroup label="Ajuste da página">
@@ -680,6 +742,7 @@ export function FixedReader({
                   ]}
                 />
               </PanelGroup>
+              <TouchOptions settings={settings} update={update} onPreview={zones.show} />
             </>
           )}
           <PanelGroup label="Fundo">
@@ -695,6 +758,8 @@ export function FixedReader({
               ]}
             />
           </PanelGroup>
+          <DimOption settings={settings} update={update} />
+          <ComfortOptions settings={settings} update={update} editions={inCollection} />
           <button
             type="button"
             onClick={() => setPanel("help")}
@@ -719,6 +784,12 @@ export function FixedReader({
               Quanto cada balão cresce quando chega a vez dele. A página continua do mesmo tamanho.
             </p>
           </PanelGroup>
+          <Switch
+            label="Escurecer o fundo"
+            detail="Deixa o resto da página na sombra enquanto o balão aparece."
+            checked={balloonShade}
+            onChange={(value) => update({ balloonShade: value })}
+          />
           <button
             type="button"
             onClick={editBalloons}
@@ -756,11 +827,22 @@ export function FixedReader({
           onClose={closePanel}
           onPick={(index) => {
             setPanel(null);
-            goTo(index);
+            jump(index);
           }}
         />
       )}
       {panel === "help" && <ShortcutsDialog onClose={closePanel} />}
+      {origin !== undefined && (
+        <ReturnSpot
+          label={`Voltar à pág. ${origin + 1}`}
+          preview={<PageThumb source={source} index={origin} />}
+          onReturn={() => {
+            setOrigin(undefined);
+            goTo(origin);
+          }}
+          onDismiss={() => setOrigin(undefined)}
+        />
+      )}
     </div>
   );
 }

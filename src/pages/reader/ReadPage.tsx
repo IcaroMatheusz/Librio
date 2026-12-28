@@ -206,9 +206,9 @@ function Reading({
 }) {
   const shelf = useShelf();
   const navigate = useNavigate();
-  const chrome = useReaderChrome();
   const { theme } = useAppTheme();
   const { settings, update } = useReaderSettings(context && context.kind !== "category" ? context.id : entry.key);
+  const chrome = useReaderChrome(settings.autoHide);
   const { report, remaining, syncFailed } = useReadingSession(entry, context, shelf.account, shelf.sync);
   const [leaving, setLeaving] = useState<-1 | 1>();
 
@@ -270,10 +270,13 @@ function Reading({
   }, [backdrop, chrome.visible, isEpub, theme]);
   useEffect(() => () => applyTheme(), []);
 
+  const { betweenEditions } = settings;
   const leave = useCallback((direction: -1 | 1) => {
     if (direction === -1 && !previous) return;
-    setLeaving(direction);
-  }, [previous]);
+    // Sem a tela entre edições, a leitura segue direto quando há para onde ir.
+    if (!betweenEditions && direction > 0 && next && canRead(next)) openNext();
+    else setLeaving(direction);
+  }, [betweenEditions, next, openNext, previous]);
 
   const count = opened.kind === "pages" ? opened.source.count : 0;
   const onPages = useCallback(
@@ -310,7 +313,6 @@ function Reading({
           Salvo aqui
         </span>
       )}
-      {remaining && <span title={remaining.basis}>{remaining.time}</span>}
     </>
   );
   const switcher = editions.length > 1 && (
@@ -374,8 +376,10 @@ function Reading({
           onBack={onBack}
           onPosition={onPages}
           onLeave={leave}
-          remaining={status}
+          status={status}
+          remaining={remaining}
           editions={switcher}
+          inCollection={editions.length > 1}
           endOfScroll={
             <div className="rounded-2xl bg-surface px-8 py-10">{ending(1)}</div>
           }
@@ -386,14 +390,16 @@ function Reading({
           initialWord={edge === "start" ? 0 : edge === "end" ? Number.MAX_SAFE_INTEGER : entry.checkpoint.epubWord}
           initialPercent={entry.checkpoint.percent}
           title={entry.title}
-          mode={settings.mode}
-          onMode={(mode) => update({ mode })}
+          settings={settings}
+          update={update}
           chrome={chrome}
           onBack={onBack}
           onPosition={onEpub}
           onLeave={leave}
-          remaining={status}
+          status={status}
+          remaining={remaining}
           editions={switcher}
+          inCollection={editions.length > 1}
         />
       )}
       {leaving && (
