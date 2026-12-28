@@ -19,6 +19,8 @@ export type ReaderLook = {
   balloons: boolean; balloonSize: keyof typeof balloonScales;
   /** Shades the rest of the page while a balloon is enlarged. */
   balloonShade: boolean;
+  /** Panel by panel: each tap enlarges the next panel. Never on together with `balloons`. */
+  panels: boolean;
   /** Where each tap on the page goes back, goes on or shows the controls. */
   tapLayout: TapLayout; tapInverted: boolean;
   /** What the line under the page number tells. */
@@ -50,7 +52,7 @@ export function normalizeLook(input?: Partial<ReaderLook> | null): ReaderLook {
   return { backdrop: pick(backdrops, input?.backdrop, 'ink'), family: pick(textFamilies, input?.family, 'serif'),
     leading: pick(textLeadings, input?.leading, 'normal'),
     balloons: input?.balloons === true, balloonSize: pick(balloonScales, input?.balloonSize, 'medium'),
-    balloonShade: input?.balloonShade !== false,
+    balloonShade: input?.balloonShade !== false, panels: input?.panels === true && input?.balloons !== true,
     tapLayout: isTapLayout(layout) ? layout : 'sides', tapInverted: input?.tapInverted === true,
     progressView: isProgressView(view) ? view : 'time',
     autoHide: input?.autoHide !== false, betweenChapters: input?.betweenChapters !== false,

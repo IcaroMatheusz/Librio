@@ -2,7 +2,8 @@ import type { PageSize } from "./imageSize";
 
 export type ReadingMode = "page" | "manga" | "scroll";
 export type SpreadPreference = "auto" | "on" | "off";
-export type PageFit = "page" | "width";
+/** Página inteira, largura da tela, altura da tela ou o tamanho do arquivo. */
+export type PageFit = "page" | "width" | "height" | "original";
 
 const isWide = ({ width, height }: PageSize) => width > height;
 
@@ -59,7 +60,13 @@ export function measureSheet(
 ): PageSize[] {
   const aspect = pages.reduce((sum, { width, height }) => sum + width / height, 0);
   const byWidth = view.width / aspect;
-  const height = Math.max(1, (fit === "width" ? byWidth : Math.min(byWidth, view.height)) * zoom);
+  const fitted = {
+    page: Math.min(byWidth, view.height),
+    width: byWidth,
+    height: view.height,
+    original: Math.max(...pages.map((page) => page.height)),
+  }[fit];
+  const height = Math.max(1, fitted * zoom);
   return pages.map((page) => ({
     width: Math.round((page.width / page.height) * height),
     height: Math.round(height),

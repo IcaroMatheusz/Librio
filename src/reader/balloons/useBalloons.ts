@@ -8,13 +8,16 @@ const KEEP = 12;
 const SHARED: readonly Balloon[] = [];
 
 /** Identifica a página e como achar os balões dela: pelo sentido ou pela correção salva. */
-const pageKey = (index: number, rtl: boolean, boxes: readonly Box[] | undefined) =>
-  boxes
+const pageKey = (index: number, rtl: boolean, boxes: readonly Box[] | undefined, panels: boolean) =>
+  panels
+    ? `${index}:${rtl ? "rtl" : "ltr"}:panels`
+    : boxes
     ? `${index}:fixed:${boxes.map(({ x, y, width, height }) => [x, y, width, height].join("_")).join("|")}`
     : `${index}:${rtl ? "rtl" : "ltr"}`;
 
-function parseKey(key: string): { index: number; rtl: boolean; boxes?: Box[] } {
+function parseKey(key: string): { index: number; rtl: boolean; boxes?: Box[]; panels?: boolean } {
   const [index, sense, fixed] = key.split(":");
+  if (fixed === "panels") return { index: Number(index), rtl: sense === "rtl", panels: true };
   if (fixed === undefined) return { index: Number(index), rtl: sense === "rtl" };
   const boxes = fixed === "" ? [] : fixed.split("|").map((item) => {
     const [x, y, width, height] = item.split("_").map(Number);
@@ -33,6 +36,8 @@ export function useBalloons(
   rtl: boolean,
   corrections: Corrections,
   enabled: boolean,
+  /** Quadro a quadro: procura os quadros em vez dos balões. */
+  panels = false,
 ) {
   const [pages, setPages] = useState<ReadonlyMap<string, readonly Balloon[]>>(() => new Map());
   const [failed, setFailed] = useState(false);
@@ -41,7 +46,7 @@ export function useBalloons(
   const queue = useRef<string[]>([]);
   const busy = useRef(false);
   const errors = useRef(0);
-  const keyOf = (index: number) => pageKey(index, rtl, corrections[index]);
+  const keyOf = (index: number) => pageKey(index, rtl, corrections[index], panels);
   const list = enabled ? wanted.map(keyOf).join() : "";
 
   useEffect(() => {

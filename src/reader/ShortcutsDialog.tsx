@@ -13,6 +13,7 @@ const shortcuts: [string, string][] = [
   ["O", "Corrigir pares trocados"],
   ["M / R", "Modo Mangá / Rolagem"],
   ["A", "Ligar ou pausar a rolagem automática, no modo Rolagem"],
+  ["Q", "Ligar ou desligar o quadro a quadro"],
   ...(isDesktopApp() ? ([["L", "Ligar ou desligar o modo balões"], ["C", "Corrigir os balões da página"]] as [string, string][]) : []),
   ["P", "Ver todas as páginas"],
   ["G", "Ir para uma página"],

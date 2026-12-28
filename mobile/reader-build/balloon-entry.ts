@@ -1,11 +1,12 @@
 import { cutOut } from '../../src/reader/balloons/cutout';
 import { detect } from '../../src/reader/balloons/detect';
+import { ANALYSIS_WIDTH, findPanels } from '../../src/reader/balloons/panels';
 import { readingOrder } from '../../src/reader/balloons/readingOrder';
 import type { Box } from '../../src/reader/balloons/types';
 import { env, InferenceSession } from '../../src/reader/balloons/vendor/ort.wasm.bundle.min.mjs';
 
 type Files = { model: string; wasm: string };
-type Request = { id: number; page: string; rtl: boolean; boxes?: Box[]; picture?: boolean };
+type Request = { id: number; page: string; rtl: boolean; boxes?: Box[]; picture?: boolean; panels?: boolean };
 
 // Above this the page costs memory without making an enlarged balloon sharper on a phone.
 const PAGE_PIXELS = 7_000_000;
@@ -62,13 +63,37 @@ function encode(picture: ImageBitmap, type: string, quality: number, side = Infi
   return encoded;
 }
 
-async function find({ id, page: address, rtl, boxes, picture }: Request) {
+/** A small copy is enough to find the gutters between panels. */
+function panelsOf(page: ImageBitmap, rtl: boolean) {
+  const width = Math.min(ANALYSIS_WIDTH, page.width);
+  const height = Math.max(8, Math.round(page.height * width / page.width));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(page, 0, 0, width, height);
+  const pixels = context.getImageData(0, 0, width, height);
+  canvas.width = 0;
+  return findPanels(pixels, rtl);
+}
+
+async function find({ id, page: address, rtl, boxes, picture, panels }: Request) {
   let page: ImageBitmap | undefined;
   try {
     page = await openPage(address);
     const aspectRatio = page.width / page.height;
     if (picture) {
       post({ type: 'found', id, aspectRatio, picture: encode(page, 'image/jpeg', 0.85, PREVIEW_SIDE) });
+      return;
+    }
+    if (panels) {
+      const cuts = panelsOf(page, rtl).map((box) => {
+        const panel = cutOut(page!, box, false);
+        const cut = { ...panel, picture: encode(panel.picture, 'image/webp', 0.9) };
+        panel.picture.close();
+        return cut;
+      });
+      post({ type: 'found', id, aspectRatio, balloons: cuts });
       return;
     }
     if (!boxes && !session) {

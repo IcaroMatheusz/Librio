@@ -37,6 +37,12 @@ export interface ReaderSettings {
   dim: number;
   /** Velocidade da rolagem automática, em pixels por segundo. */
   scrollSpeed: number;
+  /** Quadro a quadro: cada avanço mostra o próximo quadro ampliado. */
+  panels: boolean;
+  /** Tira as margens vazias da digitalização. */
+  crop: boolean;
+  /** Sombra de lombada entre as duas páginas da folha dupla. */
+  spine: boolean;
 }
 
 export const BALLOON_SIZES = [
@@ -67,6 +73,9 @@ const defaults: ReaderSettings = {
   betweenEditions: true,
   dim: 0,
   scrollSpeed: 60,
+  panels: false,
+  crop: false,
+  spine: false,
 };
 
 export const SCROLL_SPEEDS = { min: 15, max: 240 };
@@ -76,7 +85,7 @@ const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
   mode: ["page", "manga", "scroll"],
   spread: ["auto", "on", "off"],
   coverAlone: [true, false],
-  fit: ["page", "width"],
+  fit: ["page", "width", "height", "original"],
   backdrop: ["ink", "black", "paper"],
   turn: ["none", "fade", "slide"],
   balloons: [true, false],
@@ -86,6 +95,9 @@ const choices: { [Key in keyof ReaderSettings]?: readonly unknown[] } = {
   tapInverted: [true, false],
   autoHide: [true, false],
   betweenEditions: [true, false],
+  panels: [true, false],
+  crop: [true, false],
+  spine: [true, false],
 };
 
 function read(key: string): Record<string, unknown> {
