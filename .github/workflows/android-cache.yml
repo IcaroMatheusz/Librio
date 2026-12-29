@@ -1,0 +1,98 @@
+name: Prepare Android build cache
+
+# A tag can only restore caches saved on the default branch, so the reusable
+# part of the Android build is compiled here. It also shows whether the APK
+# still builds before a tag is created. Nothing is published.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - mobile/package-lock.json
+      - mobile/modules/**
+      - mobile/plugins/**
+      - mobile/app.json
+      - mobile/scripts/build-android.sh
+      - mobile/scripts/pdf-tiles.mjs
+      - mobile/scripts/android-native-hash.mjs
+      - .github/workflows/android-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Compute cache key
+        id: key
+        run: echo "value=android-build-v1-$(node mobile/scripts/android-native-hash.mjs)" >> "$GITHUB_OUTPUT"
+
+      - name: Look for an up-to-date cache
+        id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.key.outputs.value }}
+          lookup-only: true
+
+      - name: Set up Java
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install ccache
+        if: steps.lookup.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
+
+      - name: Install mobile dependencies
+        if: steps.lookup.outputs.cache-hit != 'true'
+        working-directory: mobile
+        run: npm ci
+
+      # No older cache is restored here: starting clean keeps the saved one
+      # from growing with files that are no longer used. The signing key is
+      # disposable, so the real one never reaches a cache.
+      - name: Build Android project
+        if: steps.lookup.outputs.cache-hit != 'true'
+        env:
+          LIBRIO_UPLOAD_STORE_FILE: ${{ runner.temp }}/cache-only.jks
+          LIBRIO_UPLOAD_STORE_PASSWORD: cache-only
+        run: |
+          keytool -genkeypair -keystore "$LIBRIO_UPLOAD_STORE_FILE" -storetype PKCS12 \
+            -storepass "$LIBRIO_UPLOAD_STORE_PASSWORD" -alias librio-upload \
+            -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Librio cache"
+          bash mobile/scripts/build-android.sh
+          mobile/android/gradlew --stop
+
+      - name: Save cache
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.key.outputs.value }}

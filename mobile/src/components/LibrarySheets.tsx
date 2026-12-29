@@ -10,7 +10,7 @@ import { removeBook, updateBook, updateBookCover } from '../lib/library';
 import { changeLocalCategory, changeLocalCover, localCategory, localTitle, removeLocalSelection, removeManagedLocalCopy, retireLocalWork,
   renameLocalCategory, restoreLocalCover, updateLocalInfo } from '../lib/local';
 import { supportedFormats, type Book, type LocalBook } from '../lib/types';
-import type { AppUpdate } from '../lib/updates';
+import { restartIntoUpdate, type AppUpdate } from '../lib/updates';
 import { defaultLibraryFilters, type LibraryEntry, type LibraryFilters } from '../lib/libraryEntries';
 import { AppearancePreferences } from './AppearancePreferences';
 import { useReaderSettings } from './ReaderSettings';
@@ -132,7 +132,7 @@ export function LibrarySheets({ sheet, onClose, onOpen, folders, cover, update, 
   const closeLabel = sheet?.kind === 'preferences' && !overlay ? 'Fechar preferências' : 'Fechar';
   const editing = sheet?.kind === 'local' || sheet?.kind === 'cloud';
   const bookCover = sheet?.kind === 'work' ? sheet.entry.cover : editing ? cover ?? sheet.cover : undefined;
-  const heading = overlay?.title ?? (sheet ? sheetTitle(sheet) : `Librio ${update?.version ?? ''} disponível`);
+  const heading = overlay?.title ?? (sheet ? sheetTitle(sheet) : update?.kind === 'ready' ? `Librio ${update.version} pronto` : `Librio ${update?.version ?? ''} disponível`);
   const detail = sheet?.kind === 'local'
     ? [sheet.book.format.toUpperCase(), sheet.book.size > 0 && formatBytes(sheet.book.size), 'No aparelho'].filter(Boolean).join(' · ')
     : sheet?.kind === 'cloud'
@@ -222,7 +222,16 @@ export function LibrarySheets({ sheet, onClose, onOpen, folders, cover, update, 
                 {(sheet?.kind === 'local' || sheet?.kind === 'category') && <LocalEditor
                   key={sheet.kind === 'local' ? `book:${sheet.book.uri}` : `category:${sheet.category}`}
                   sheet={sheet} busy={busy} perform={perform} onClose={onClose} remove={removeLocal} account={account} />}
-                {!sheet && !!update && (
+                {!sheet && update?.kind === 'ready' && (
+                  <>
+                    <Text style={[s.message, { color: colors.secondary }]}>A nova versão já foi baixada. Reinicie o app para usar agora, ou ela entra na próxima vez que você abrir o Librio.</Text>
+                    <LibraryButton label="Reiniciar agora" icon="refresh-cw" disabled={busy} onPress={() => {
+                      void restartIntoUpdate().catch(() => notify('Não foi possível reiniciar', 'Feche o Librio e abra de novo para usar a nova versão.'));
+                    }} />
+                    <LibraryButton label="Depois" variant="quiet" onPress={onDismissUpdate} />
+                  </>
+                )}
+                {!sheet && update?.kind === 'apk' && (
                   <>
                     <Text style={[s.message, { color: colors.secondary }]}>Baixe o APK para instalar a nova versão no seu aparelho.</Text>
                     <LibraryButton label="Baixar atualização" icon="download" onPress={() => {

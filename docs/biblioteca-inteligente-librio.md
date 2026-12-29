@@ -41,7 +41,7 @@ O índice atual `librio:local-library:v2` recebe campos opcionais. A descoberta 
 
 Para recuperar uma importação interrompida, abra o mesmo seletor SAF e selecione os mesmos arquivos ou pasta. Para recuperar uma cópia original que ficou indisponível, utilize a ação de reconexão do leitor sem trocar o ID. Em avaliação de upgrade, preserve o sandbox do aplicativo e capture um snapshot do emulador antes da instalação. Um APK antigo continuará interpretando o índice e o progresso legados, mas não terá as novas telas. O Android exige versão de instalação e assinatura compatíveis. A recuperação mais segura é reinstalar código revertido com `versionCode` maior e a mesma chave, ou restaurar o snapshot no emulador.
 
-O mobile consulta a release estável do GitHub e busca `Librio-Android.apk`. O Android verifica a assinatura na instalação. O Windows usa `electron-updater`, `latest.yml`, instalador e blockmap. O workflow deriva a versão da tag e o `versionCode` Android do número de execução. O módulo nativo de leitura de metadados CBR requer uma nova build Android. A configuração atual não inclui Expo Updates nem canal OTA.
+O mobile consulta a release estável do GitHub e busca `Librio-Android.apk`. O Android verifica a assinatura na instalação. O Windows usa `electron-updater`, `latest.yml`, instalador e blockmap. O workflow deriva a versão da tag e o `versionCode` Android do número de execução. O módulo nativo de leitura de metadados CBR requer uma nova build Android. Quando a parte nativa não muda, o app instalado recebe a versão pelo Expo Updates, sem novo APK; veja a seção de publicação do `README.md`.
 
 ## Validação executada
 

@@ -10,6 +10,7 @@
     "ios": "expo start --ios",
     "build:rar-reader": "node scripts/build-rar-reader.mjs",
     "build:balloon-finder": "node scripts/build-balloon-finder.mjs",
+    "build:notes-reader": "node scripts/build-notes-reader.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.31",
     "expo-status-bar": "~58.0.5",
+    "expo-updates": "~58.0.22",
     "fflate": "^0.8.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",

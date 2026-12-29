@@ -76,6 +76,35 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Check release settings
+        env:
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_PROJECT_ID" ] || [ -z "$EXPO_TOKEN" ]; then
+            echo "Configure a variável EXPO_PROJECT_ID e o secret EXPO_TOKEN antes de gerar releases."
+            exit 1
+          fi
+
+      - name: Install ccache
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
+
+      - name: Compute cache key
+        id: key
+        run: echo "value=android-build-v1-$(node mobile/scripts/android-native-hash.mjs)" >> "$GITHUB_OUTPUT"
+
+      # Saved on main by android-cache.yml. Without a match the build still
+      # works, only slower.
+      - name: Restore Android build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.key.outputs.value }}
+          restore-keys: android-build-v1-
+
       - name: Install mobile dependencies
         working-directory: mobile
         run: npm ci
@@ -87,13 +116,14 @@ jobs:
           npm run build:rar-reader
           npm run build:balloon-finder
 
-      - name: Generate Android project
+      - name: Build Android project
         working-directory: mobile
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           LIBRIO_VERSION: ${{ github.ref_name }}
           LIBRIO_VERSION_CODE: ${{ github.run_number }}
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           LIBRIO_UPLOAD_STORE_PASSWORD: ${{ secrets.LIBRIO_UPLOAD_STORE_PASSWORD }}
           LIBRIO_UPLOAD_KEY_ALIAS: librio-upload
@@ -105,13 +135,8 @@ jobs:
             exit 1
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > librio-upload.jks
-          node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p,"utf8"));c.expo.version=process.env.LIBRIO_VERSION.replace(/^v/,"");c.expo.android.versionCode=Number(process.env.LIBRIO_VERSION_CODE);fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");'
-          npx expo prebuild --platform android --no-install
-          cd android
-          chmod +x gradlew
-          # Release embeds the Metro bundle in the APK. Debug APKs expect a
-          # running Metro server and fail on a standalone phone install.
-          ./gradlew assembleRelease
+          node scripts/prepare-android-release.mjs
+          bash scripts/build-android.sh
 
       - name: Prepare signed APK
         run: cp mobile/android/app/build/outputs/apk/release/app-release.apk Librio-Android.apk
@@ -124,8 +149,47 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  publish:
+  # Sends the same version to installed apps whose native part did not change.
+  # It runs before the release is public, so those phones are not asked to
+  # download an APK they do not need.
+  android-update:
     needs: [windows, android]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run build:rar-reader
+          npm run build:balloon-finder
+
+      - name: Publish update for installed apps
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          LIBRIO_VERSION: ${{ github.ref_name }}
+          LIBRIO_VERSION_CODE: ${{ github.run_number }}
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          node scripts/prepare-android-release.mjs
+          npx --yes eas-cli@28.5.0 update --channel production --environment production \
+            --platform android --message "Librio $LIBRIO_VERSION" --non-interactive
+
+  publish:
+    needs: [windows, android, android-update]
     runs-on: ubuntu-latest
     permissions:
       contents: write

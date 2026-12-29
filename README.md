@@ -320,3 +320,30 @@ tag `v*`. O APK é anexado à mesma release do GitHub. A página `/download`
 consulta o APK da release mais recente e exibe o botão **Baixar APK** quando o
 artefato está disponível. O workflow reutiliza os secrets
 `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` para configurar o build mobile.
+
+O APK é gerado só para celulares ARM (`arm64-v8a` e `armeabi-v7a`), sem suporte
+a emuladores x86. Quando as dependências ou o código nativo mudam na `main`, o
+workflow [`android-cache.yml`](./.github/workflows/android-cache.yml) compila o
+projeto e guarda o resultado para as tags reaproveitarem. Se uma versão mudar
+essas partes, espere ele terminar antes de criar a tag: a build fica mais rápida
+e você já sabe se o Android compila. O GitHub apaga caches sem uso por sete dias;
+nesse caso, basta iniciar o workflow pela aba **Actions**.
+
+#### Atualização do Android sem novo APK
+
+A mesma tag também publica a versão pelo Expo Updates. O app instalado baixa o
+código e as imagens novas e oferece reiniciar, sem pedir outro APK. Isso vale
+enquanto a parte nativa for a mesma: dependências, `mobile/modules`,
+`mobile/plugins`, ícones e o restante do `app.json`. Quando ela muda, o app
+oferece o APK, como antes. O workflow decide isso sozinho, comparando um hash
+calculado por `mobile/scripts/android-native-hash.mjs`.
+
+Configure uma vez, antes da primeira tag com esse recurso:
+
+1. Em <https://expo.dev>, crie uma conta e um projeto com o slug `librio`.
+2. Em **Account settings → Access tokens**, crie um token.
+3. No GitHub, em **Settings → Secrets and variables → Actions**, crie a
+   variável `EXPO_PROJECT_ID` com o ID do projeto e o secret `EXPO_TOKEN` com o
+   token.
+
+Sem esses dois valores, o workflow para antes de compilar o Android.

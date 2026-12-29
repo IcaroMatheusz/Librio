@@ -336,21 +336,53 @@ test('divide atividade à meia-noite, limita inatividade e grava snapshots isola
 
 test('contrato da atualização Android reconhece o APK esperado e distingue versões', async () => {
   const storage = memoryStorage();
-  const { checkForAppUpdate, dismissAppUpdate, isVersionNewer } = load('updates.ts', { '@react-native-async-storage/async-storage': storage });
+  const { checkForAppUpdate, dismissAppUpdate, isVersionNewer } = load('updates.ts', { '@react-native-async-storage/async-storage': storage, 'expo-updates': { isEnabled: false } });
   const previous = global.fetch;
   try {
     const url = 'https://example.test/Librio-Android.apk';
     const response = { tag_name: 'v0.7.0', assets: [{ name: 'Librio-Android.apk', browser_download_url: url }] };
     global.fetch = async () => ({ ok: true, json: async () => response });
     assert.equal(isVersionNewer('v0.10.0', '0.9.2'), true);
-    assert.deepEqual(await checkForAppUpdate('0.6.0'), { version: '0.7.0', downloadUrl: url });
+    assert.deepEqual(await checkForAppUpdate('0.6.0'), { kind: 'apk', version: '0.7.0', downloadUrl: url });
     assert.equal(await checkForAppUpdate('0.7.0'), null);
-    await dismissAppUpdate('0.7.0');
+    await dismissAppUpdate({ kind: 'apk', version: '0.7.0', downloadUrl: url });
     assert.equal(await checkForAppUpdate('0.6.0'), null);
     response.tag_name = 'v0.7.1';
     response.assets[0].name = 'Librio-Setup-0.7.1.exe';
     assert.equal(await checkForAppUpdate('0.6.0'), null);
     global.fetch = async () => ({ ok: false, status: 503 });
     await assert.rejects(() => checkForAppUpdate('0.6.0'), /503/);
+  } finally { global.fetch = previous; }
+});
+
+test('atualização sem APK vem primeiro e o APK cobre as demais situações', async () => {
+  const storage = memoryStorage();
+  const manifest = { extra: { expoClient: { version: '0.8.0' } } };
+  let check = async () => ({ isAvailable: true, manifest });
+  let fetched = 0;
+  const updates = { isEnabled: true, checkForUpdateAsync: () => check(), fetchUpdateAsync: async () => { fetched += 1; return { isNew: true }; } };
+  const { checkForAppUpdate, dismissAppUpdate } = load('updates.ts', { '@react-native-async-storage/async-storage': storage, 'expo-updates': updates });
+  const previous = global.fetch;
+  try {
+    const url = 'https://example.test/Librio-Android.apk';
+    const apk = { kind: 'apk', version: '0.8.0', downloadUrl: url };
+    let requests = 0;
+    global.fetch = async () => { requests += 1; return { ok: true, json: async () => ({ tag_name: 'v0.8.0', assets: [{ name: 'Librio-Android.apk', browser_download_url: url }] }) }; };
+
+    const ready = await checkForAppUpdate('0.7.0');
+    assert.deepEqual(ready, { kind: 'ready', version: '0.8.0' });
+    assert.equal(fetched, 1);
+    assert.equal(requests, 0);
+
+    // O APK recém-instalado encontra a atualização da própria versão e a ignora.
+    assert.equal(await checkForAppUpdate('0.8.0'), null);
+    assert.equal(fetched, 1);
+
+    // Adiar a atualização pronta não esconde o APK da mesma versão.
+    await dismissAppUpdate(ready);
+    check = async () => ({ isAvailable: false });
+    assert.deepEqual(await checkForAppUpdate('0.7.0'), apk);
+    check = async () => { throw new Error('offline'); };
+    assert.deepEqual(await checkForAppUpdate('0.7.0'), apk);
   } finally { global.fetch = previous; }
 });

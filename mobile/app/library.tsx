@@ -331,7 +331,7 @@ function Library() {
   }
 
   function closeUpdate() {
-    if (update) void dismissAppUpdate(update.version).catch(() => {});
+    if (update) void dismissAppUpdate(update).catch(() => {});
     setUpdate(null);
   }
 
