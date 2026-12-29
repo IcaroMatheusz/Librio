@@ -1,349 +1,188 @@
-# Librio
+<div align="center">
 
-Biblioteca digital para organizar e ler livros, quadrinhos e mangás. O Librio
-tem uma aplicação web e uma versão desktop para Windows, construída com
-Electron.
+<a href="https://librio-red.vercel.app"><img src="docs/readme/abertura.webp" alt="Librio: um cantinho só seu para guardar histórias. A estante aberta no computador e no celular." width="100%"></a>
 
-## Funcionalidades
+<br><br>
 
-- Estante única com arquivos do computador e obras da nuvem, séries, volumes,
-  categorias, filtros, busca, seleção múltipla e "Continuar lendo".
-- Leitor de PDF, CBR e CBZ com página dupla automática, modo mangá, rolagem,
-  zoom, miniaturas, tela cheia e passagem direta para a próxima edição.
-- Leitor de EPUB com colunas, rolagem, fontes, temas e leitura rápida (RSVP).
-- Detecção de séries pelo nome dos arquivos, edição de metadados, capas e
-  banners, e consulta opcional à Open Library.
-- Progresso sincronizado entre computador e celular, com leitura sem internet
-  das obras já baixadas.
-- Estatísticas de leitura guardadas no próprio aparelho.
-- Envio de PDF, EPUB, CBR e CBZ para a nuvem.
-- No desktop: uso sem conta, importação por arrastar e soltar, abertura de CBZ
-  e CBR pelo Explorador do Windows e atualizações automáticas. Os arquivos
-  locais continuam nas pastas originais e não são enviados à nuvem.
+[![Baixar para Windows](https://img.shields.io/badge/Baixar_para_Windows-A685FF?style=for-the-badge&logoColor=white)](https://github.com/IcaroMatheusz/Librio/releases/latest)
+[![Baixar para Android](https://img.shields.io/badge/Baixar_para_Android-FEE685?style=for-the-badge&logo=android&logoColor=1D1930)](https://github.com/IcaroMatheusz/Librio/releases/latest/download/Librio-Android.apk)
+[![Abrir no navegador](https://img.shields.io/badge/Abrir_no_navegador-262B3E?style=for-the-badge)](https://librio-red.vercel.app)
 
-### Atalhos do leitor de quadrinhos
+[![Versão](https://img.shields.io/github/v/release/IcaroMatheusz/Librio?label=vers%C3%A3o&color=A685FF&labelColor=171A27)](https://github.com/IcaroMatheusz/Librio/releases)
+[![Downloads](https://img.shields.io/github/downloads/IcaroMatheusz/Librio/total?label=downloads&color=A685FF&labelColor=171A27)](https://github.com/IcaroMatheusz/Librio/releases)
+![Formatos: PDF, EPUB, CBR e CBZ](https://img.shields.io/badge/formatos-PDF_%C2%B7_EPUB_%C2%B7_CBR_%C2%B7_CBZ-FEE685?labelColor=171A27)
+
+[Quadrinhos](#quadrinhos-e-mangás) ·
+[Livros](#livros) ·
+[Anotações](#anotações-personagens-e-mapas) ·
+[Estante](#sua-estante) ·
+[Celular](#no-celular) ·
+[Atalhos](#atalhos) ·
+[Desenvolvimento](#desenvolvimento)
+
+</div>
+
+O Librio guarda e abre seus livros, quadrinhos e mangás. No Windows e no
+Android, ele lê os arquivos que já estão no aparelho. O que você envia para a
+nuvem abre também no navegador e continua, em qualquer um deles, da página em
+que você parou.
+
+## Quadrinhos e mangás
+
+**Leitura guiada pelos balões.** Cada avanço amplia o próximo balão de fala
+antes de virar a página. O Librio encontra os balões no próprio aparelho, sem
+enviar a página para lugar nenhum. Se algum sair errado, dá para corrigir.
+
+<img src="docs/readme/baloes.gif" alt="Os balões de uma página dupla são ampliados um por um, na ordem de leitura, até a página virar" width="100%">
+
+- **Quadro a quadro:** cada avanço amplia o próximo quadro.
+- **Modo mangá:** a leitura vai da direita para a esquerda, e o Librio lembra
+  disso em cada obra ou coleção.
+- **Página dupla e rolagem:** as páginas formam pares sozinhas, ou seguem em uma
+  tira contínua com rolagem automática.
+- **Folhear:** a folha gira presa à lombada, como em um livro.
+- **Próxima edição:** termine uma e passe direto para a seguinte.
+
+## Livros
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/leitura-rapida.webp" alt="Leitura rápida, com uma palavra em destaque no centro da tela"></td>
+<td width="50%"><img src="docs/readme/mapas.webp" alt="Livro aberto com grifos coloridos e o mapa da história em um painel ao lado"></td>
+</tr>
+<tr>
+<td valign="top"><b>Leitura rápida.</b> Uma palavra por vez, na velocidade que você escolher.</td>
+<td valign="top"><b>Mapa ao lado da página.</b> Consulte onde a história acontece sem fechar o livro.</td>
+</tr>
+</table>
+
+- Fonte, tamanho, entrelinha, margens, alinhamento e tema da página.
+- Uma ou duas colunas, ou rolagem.
+- Tempo que falta, calculado pelo seu ritmo de leitura.
+- Um controle para escurecer a tela à noite.
+
+## Anotações, personagens e mapas
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/anotacoes.webp" alt="Lista de trechos grifados de um livro, um deles com uma nota"></td>
+<td width="50%"><img src="docs/readme/personagens.webp" alt="Lista de personagens com avatar, outros nomes e descrição"></td>
+</tr>
+<tr>
+<td valign="top"><b>Grifos e notas.</b> Selecione uma palavra para ver a definição, ou um trecho para grifar, anotar ou guardar.</td>
+<td valign="top"><b>Quem é quem.</b> Registre os personagens. O nome fica sublinhado no livro e abre a descrição com um clique.</td>
+</tr>
+</table>
+
+Você também pode guardar os mapas da história para abrir durante a leitura.
+
+## Sua estante
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/estante-claro.webp">
+  <img src="docs/readme/estante.webp" alt="Estante do Librio com a leitura em andamento, os volumes e as capas das obras" width="100%">
+</picture>
+
+- **Tudo junto:** obras do aparelho e da nuvem no mesmo lugar, com busca,
+  filtros e categorias.
+- **Séries reconhecidas:** o Librio sugere as séries pelo nome dos arquivos.
+- **Do seu jeito:** edite capas, banners e dados de uma obra ou de várias de uma
+  vez. Se quiser, busque os dados na Open Library.
+- **Claro ou escuro:** a estante tem os dois temas.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/colecao.webp" alt="Volume Cidade Submersa com três capítulos e o progresso de cada um"></td>
+<td width="50%"><img src="docs/readme/estatisticas.webp" alt="Estatísticas com horas de leitura, páginas lidas e um gráfico do tempo por dia"></td>
+</tr>
+<tr>
+<td valign="top"><b>Volumes.</b> Junte capítulos ou edições e defina a ordem de leitura.</td>
+<td valign="top"><b>Estatísticas.</b> Tempo de leitura, páginas e dias seguidos, guardados só no aparelho.</td>
+</tr>
+</table>
+
+## No celular
+
+<img src="docs/readme/celular.webp" alt="Quatro telas do aplicativo: estante escura, volumes, estatísticas e estante clara" width="100%">
+
+O aplicativo para Android tem a mesma estante e os mesmos modos de leitura. Ele
+importa pastas inteiras e abre sem internet o que já está no aparelho.
+
+## Onde usar
+
+| | Windows | Android | Navegador |
+| --- | :---: | :---: | :---: |
+| Ler PDF, EPUB, CBR e CBZ | ✅ | ✅ | ✅ |
+| Abrir arquivos do aparelho | ✅ | ✅ | |
+| Usar sem conta | ✅ | ✅ | |
+| Ler obras da nuvem | ✅ | ✅ | ✅ |
+| Quadro a quadro | ✅ | ✅ | ✅ |
+| Leitura guiada pelos balões | ✅ | ✅ | |
+
+**Seus arquivos continuam seus.** O Librio lê os arquivos locais do computador
+nas pastas em que eles já estão. Nenhum arquivo vai para a nuvem sem você enviar, e
+remover uma obra local da estante não apaga o arquivo original.
+
+## Atalhos
+
+No leitor de quadrinhos do computador:
 
 | Tecla | Ação |
 | --- | --- |
-| `→` `←` `Espaço` | Avança e volta (invertidas no modo mangá) |
-| `+` `-` `0` | Amplia, reduz e volta ao ajuste da página |
-| `P` | Mostra todas as páginas |
-| `F` | Tela cheia |
-| `N` `B` | Próxima edição e edição anterior |
-| `Esc` | Volta à estante |
+| <kbd>→</kbd> <kbd>←</kbd> <kbd>Espaço</kbd> | Avançar e voltar |
+| <kbd>L</kbd> | Leitura guiada pelos balões |
+| <kbd>Q</kbd> | Quadro a quadro |
+| <kbd>M</kbd> <kbd>R</kbd> | Modo mangá e rolagem |
+| <kbd>D</kbd> | Página dupla |
+| <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> | Ampliar, diminuir e voltar ao tamanho normal |
 
-### Código compartilhado com o celular
+<details>
+<summary><b>Ver os outros atalhos</b></summary>
+<br>
 
-O desktop e o site reutilizam a lógica pura de `mobile/src/lib` pelo alias
-`@shared/*`. Esses módulos não podem importar React Native nem Expo; o
-`AsyncStorage` é substituído por `src/lib/asyncStorage.ts` (IndexedDB).
-
-## Tecnologias
-
-- React, TypeScript, Vite e Tailwind CSS.
-- Supabase Auth, Database e Storage.
-- Electron e electron-builder.
-- PDF.js, `@zip.js/zip.js` e `node-unrar-js`.
-
-## Requisitos
-
-- Node.js 24 e npm.
-- Uma instância Supabase configurada para o Librio.
-- Acesso ao repositório GitHub `IcaroMatheusz/Librio` para publicar releases.
-
-## Configuração local
-
-1. Clone o repositório e entre na pasta:
-
-   ```powershell
-   git clone https://github.com/IcaroMatheusz/Librio.git
-   cd Librio
-   ```
-
-2. Instale as dependências:
-
-   ```powershell
-   npm ci
-   ```
-
-3. Crie um arquivo `.env` na raiz do projeto:
-
-   ```dotenv
-   VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
-   VITE_SUPABASE_ANON_KEY=SUA_CHAVE_ANON
-   ```
-
-   Use os valores do projeto Supabase. A chave `anon` é destinada ao cliente;
-   nunca coloque uma chave `service_role` em variáveis `VITE_*` ou no código
-   enviado ao navegador. O arquivo `.env` não deve ser commitado.
-
-4. Configure no Supabase as tabelas, políticas de acesso (RLS) e buckets usados
-   pelo projeto. O modelo TypeScript em [`src/types/database.ts`](./src/types/database.ts)
-   descreve as tabelas esperadas, incluindo `profiles`, `books`,
-   `reading_progress`, `local_reading_progress`, `user_storage`,
-   `book_volumes`, `volume_chapters` e `volume_reading_progress`.
-   O repositório não inclui scripts para criar esse schema ou as políticas;
-   eles precisam ser provisionados no seu projeto Supabase.
-
-5. Inicie a aplicação web:
-
-   ```powershell
-   npm run dev
-   ```
-
-   Para abrir a versão desktop em modo de desenvolvimento:
-
-   ```powershell
-   npm run electron:dev
-   ```
-
-### Supabase Storage
-
-O projeto usa os buckets `books` e `coverarts`. O formulário aceita arquivos
-de até 100 MB, portanto o limite do bucket `books` e o limite global de upload
-do projeto Supabase também precisam permitir esse tamanho.
-
-Configure os MIME types usados pelos arquivos:
-
-| Formato | MIME type |
+| Tecla | Ação |
 | --- | --- |
-| PDF | `application/pdf` |
-| EPUB | `application/epub+zip` |
-| CBR | `application/vnd.comicbook-rar` |
-| CBZ | `application/vnd.comicbook+zip` |
+| <kbd>C</kbd> | Corrigir os balões da página |
+| <kbd>A</kbd> | Rolagem automática, no modo rolagem |
+| <kbd>W</kbd> | Ajustar à largura ou à página inteira |
+| <kbd>O</kbd> | Corrigir pares trocados |
+| <kbd>P</kbd> | Ver todas as páginas |
+| <kbd>G</kbd> | Ir para uma página |
+| <kbd>Home</kbd> <kbd>End</kbd> | Primeira e última página |
+| <kbd>N</kbd> <kbd>B</kbd> | Próxima edição e edição anterior |
+| <kbd>F</kbd> | Tela cheia |
+| <kbd>H</kbd> | Mostrar ou esconder os controles |
+| <kbd>Esc</kbd> | Voltar ao acervo |
 
-As capas são enviadas como JPEG ao bucket `coverarts`. Ajuste as políticas de
-Storage e RLS para permitir que cada usuário acesse somente os próprios dados e
-arquivos.
+</details>
 
-Na versão desktop, o catálogo local e as capas ficam no diretório de dados do
-aplicativo. Os arquivos originais permanecem onde estavam quando foram
-adicionados; remover uma obra local do Librio não apaga o arquivo original.
+## Desenvolvimento
 
-## Comandos
+![React](https://img.shields.io/badge/React-171A27?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-171A27?logo=typescript)
+![Vite](https://img.shields.io/badge/Vite-171A27?logo=vite)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-171A27?logo=tailwindcss)
+![Electron](https://img.shields.io/badge/Electron-171A27?logo=electron)
+![Expo](https://img.shields.io/badge/Expo-171A27?logo=expo)
+![Supabase](https://img.shields.io/badge/Supabase-171A27?logo=supabase)
 
-| Comando | Descrição |
-| --- | --- |
-| `npm run dev` | Inicia o servidor de desenvolvimento web. |
-| `npm run build` | Executa a verificação TypeScript e cria o build web em `dist/`. |
-| `npm run preview` | Serve localmente o build web. |
-| `npm run lint` | Executa o ESLint. |
-| `npm run electron:compile` | Compila os arquivos do processo principal e preload do Electron. |
-| `npm run electron:dev` | Inicia a aplicação Electron apontando para o Vite. |
-| `npm run electron:dist` | Cria os instaladores desktop para a plataforma atual. |
-
-## Criar o instalador Windows localmente
-
-Para testar ou gerar o `.exe` sem publicar uma release:
-
-1. Atualize a versão do projeto. Use uma versão maior que a release anterior:
-
-   ```powershell
-   npm version 0.1.0 --no-git-tag-version
-   ```
-
-   Troque `0.1.0` pela versão que deseja gerar. Esse comando atualiza a versão
-   em `package.json` e `package-lock.json`, sem criar uma tag Git.
-
-2. Instale dependências e crie o instalador:
-
-   ```powershell
-   npm ci
-   npm run electron:dist -- --win --publish never
-   ```
-
-3. Procure os arquivos gerados na pasta `release/`. O instalador terá um nome
-   parecido com `Librio Setup 0.1.0.exe`. O electron-builder também pode gerar
-   arquivos auxiliares, como `.blockmap` e `latest.yml`.
-
-Esse build local **não publica** nada no GitHub. Para que a atualização
-automática funcione, publique uma release contendo os metadados de atualização
-e os artefatos correspondentes. O fluxo recomendado abaixo faz o build e a
-publicação automaticamente.
-
-## Publicar uma release no GitHub
-
-Antes da primeira release, cadastre `VITE_SUPABASE_URL` e
-`VITE_SUPABASE_ANON_KEY` em **Settings → Secrets and variables → Actions →
-New repository secret**. O workflow usa esses valores no build desktop e
-interrompe a publicação se algum estiver faltando.
-
-O repositório já tem o workflow
-[`desktop-release.yml`](./.github/workflows/desktop-release.yml). Ao receber
-uma tag começando com `v`, ele compila o instalador Windows e o APK Android.
-Depois que os dois builds terminam, o workflow publica todos os arquivos em
-uma única release. O token `GITHUB_TOKEN` é fornecido pelo GitHub
-Actions; não é necessário criar ou salvar um token pessoal.
-
-Confirme também que o GitHub Actions está habilitado no repositório e que sua
-conta tem permissão para enviar commits e tags. O workflow solicita a
-permissão `contents: write` para publicar os artefatos.
-
-### Primeira publicação
-
-1. Faça e teste as alterações que devem entrar na release. Antes de publicar,
-   rode:
-
-   ```powershell
-   npm run build
-   npm run electron:compile
-   npm run lint
-   ```
-
-2. Atualize a versão e grave essa alteração no branch principal. Exemplo para
-   a primeira versão `0.1.0`:
-
-   ```powershell
-   npm version 0.1.0 --no-git-tag-version
-   git add package.json package-lock.json
-   git commit -m "chore: prepare release v0.1.0"
-   ```
-
-   Se ainda houver outras alterações a publicar, inclua-as nos commits antes
-   de criar a tag.
-
-3. Envie o branch e crie/envie a tag que dispara o workflow:
-
-   ```powershell
-   git push origin main
-   git tag -a v0.1.0 -m "Librio v0.1.0"
-   git push origin v0.1.0
-   ```
-
-   A tag deve apontar para o commit que contém o código e a versão dessa
-   release. Substitua `main` se o branch principal do repositório tiver outro
-   nome.
-
-4. No GitHub, abra **Actions** e acompanhe **Publish desktop and Android
-   releases**. Quando terminar, confira a release em
-   <https://github.com/IcaroMatheusz/Librio/releases>.
-
-5. A release inclui o instalador `Librio-Setup-0.1.0.exe`, o
-   `Librio-Android.apk` e os arquivos de atualização, como `latest.yml` e o
-   `.blockmap`. Não remova esses arquivos: o `electron-updater` precisa dos
-   metadados para encontrar e baixar as versões seguintes.
-
-Se o workflow falhar, abra a execução em **Actions**, localize o primeiro passo
-com erro, corrija-o e publique uma nova versão com uma nova tag. Tags já
-publicadas não devem ser reutilizadas para conteúdo diferente.
-
-### Publicar versões seguintes
-
-Repita os passos acima usando uma versão maior, por exemplo `0.1.1` ou `0.2.0`,
-e uma nova tag (`v0.1.1` ou `v0.2.0`). Evite sobrescrever ou reutilizar tags de
-releases existentes.
-
-### Escrever as novidades da versão
-
-A página `/versoes` do site mostra o que mudou em cada versão. Antes de criar a
-tag, acrescente a nova versão no topo da lista em
-[`src/pages/versions/versions.ts`](./src/pages/versions/versions.ts), com data,
-título e mudanças. Ela só aparece no site depois que os instaladores são
-publicados. Se a lista ficar para trás, a página avisa que a versão saiu e
-mostra os downloads dela, sem as novidades.
-
-### Disponibilizar o download no site
-
-A página de downloads consulta a release mais recente no GitHub. Quando
-encontra um instalador Windows `.exe` com `Setup` no nome, exibe um botão para
-baixá-lo. Se ainda não houver uma release publicada, o botão leva à
-página `/versoes`.
-
-## Atualizações automáticas
-
-Versões instaladas pelo instalador publicado verificam novas releases quando o
-Librio Desktop inicia. Quando uma atualização está disponível, ela é baixada
-em segundo plano e o aplicativo oferece reiniciar para instalá-la. Fechar o
-aviso instala a atualização na próxima vez que o aplicativo for encerrado.
-
-As atualizações não são executadas em modo de desenvolvimento. Distribua o
-instalador criado e publicado pelo fluxo de release; executar o aplicativo
-diretamente do código-fonte não instala atualizações.
-
-O workflow atual publica o instalador **Windows**. Embora o electron-builder
-tenha configuração para macOS e Linux, essas plataformas ainda não são
-compiladas por esse workflow.
-
-## Aplicativo móvel (React Native)
-
-O projeto React Native fica em `mobile/`, separado do frontend web e do
-Electron. Ele usa Expo, Expo Router e a mesma instância Supabase. Para iniciar:
+O site e o aplicativo do computador ficam em `src/` e `electron/`. O do celular
+fica em `mobile/`. Você precisa do Node.js 24 e de um projeto Supabase
+configurado no arquivo `.env`.
 
 ```powershell
-cd mobile
-npm install
-Copy-Item .env.example .env
+git clone https://github.com/IcaroMatheusz/Librio.git
+cd Librio
+npm ci
+npm run dev
 ```
 
-Preencha `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY` no
-arquivo `mobile/.env` e inicie com `npm run start`. Use a chave pública `anon`;
-nunca configure `service_role` no aplicativo. Na configuração de autenticação
-do Supabase, adicione `librio://reset-password` à lista de URLs de
-redirecionamento permitidas para a recuperação de senha.
+O [guia de desenvolvimento](docs/desenvolvimento.md) explica a configuração do
+Supabase, os comandos, o aplicativo do celular e a publicação de versões.
 
-O aplicativo usa a identidade visual do Librio, com tema escuro, detalhes
-violeta, transições animadas e artes em `src/assets/mobile`. Inclui cadastro,
-login, recuperação de senha, sessão persistente, perfil (nome, e-mail, senha e
-foto), logout, indicador da cota cloud, envio e busca de obras, edição de título
-e autor, exclusão, histórico de progresso sincronizado, montagem de volumes e
-catálogo local. No Android, uma pasta pode ser analisada pelo seletor de
-diretório; no iOS, arquivos são escolhidos individualmente. Os PDFs cloud abrem
-no visualizador embutido. EPUBs e quadrinhos cloud são baixados e abertos em um
-leitor compatível instalado no aparelho; as posições de leitura detalhadas e o
-leitor interno desses formatos ainda precisam de um port nativo.
-
-### Artes do aplicativo móvel
-
-Estante (Spawn), Meus volumes (Kakashi) e Estatísticas (Barbara Gordon) abrem com um
-card escuro: título à esquerda e personagem recortado à direita. Os recortes, com
-fundo transparente, ficam em `mobile/assets/cenas` e são ligados às telas em
-`mobile/src/config/characters.ts`, onde `frame` posiciona a arte dentro do card.
-
-As telas de conta usam wallpapers, definidos em `mobile/src/config/wallpapers.ts`.
-Cada versão do Librio tem os seus:
-
-| Chave | Tela | Arquivo |
-| --- | --- | --- |
-| `login` | Login | `mobile/assets/login-zatanna.webp` |
-| `register` | Cadastro | `mobile/assets/cadastro-fullmetal.webp` |
-| `recovery` | Redefinição de senha | `src/assets/mobile/hellboy_wallpaper.jpg` |
-
-Para trocar uma arte, aponte o `source` para o arquivo novo e informe `size`
-(largura e altura em px). `focus` vai de `0` a `1` em cada eixo e define a parte
-que continua visível quando a tela corta a imagem.
-
-### Publicação das versões
-
-As versões desktop e Android são compiladas pelo workflow
-[`desktop-release.yml`](./.github/workflows/desktop-release.yml) ao enviar uma
-tag `v*`. O APK é anexado à mesma release do GitHub. A página `/download`
-consulta o APK da release mais recente e exibe o botão **Baixar APK** quando o
-artefato está disponível. O workflow reutiliza os secrets
-`VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` para configurar o build mobile.
-
-O APK é gerado só para celulares ARM (`arm64-v8a` e `armeabi-v7a`), sem suporte
-a emuladores x86. Quando as dependências ou o código nativo mudam na `main`, o
-workflow [`android-cache.yml`](./.github/workflows/android-cache.yml) compila o
-projeto e guarda o resultado para as tags reaproveitarem. Se uma versão mudar
-essas partes, espere ele terminar antes de criar a tag: a build fica mais rápida
-e você já sabe se o Android compila. O GitHub apaga caches sem uso por sete dias;
-nesse caso, basta iniciar o workflow pela aba **Actions**.
-
-#### Atualização do Android sem novo APK
-
-A mesma tag também publica a versão pelo Expo Updates. O app instalado baixa o
-código e as imagens novas e oferece reiniciar, sem pedir outro APK. Isso vale
-enquanto a parte nativa for a mesma: dependências, `mobile/modules`,
-`mobile/plugins`, ícones e o restante do `app.json`. Quando ela muda, o app
-oferece o APK, como antes. O workflow decide isso sozinho, comparando um hash
-calculado por `mobile/scripts/android-native-hash.mjs`.
-
-Configure uma vez, antes da primeira tag com esse recurso:
-
-1. Em <https://expo.dev>, crie uma conta e um projeto com o slug `librio`.
-2. Em **Account settings → Access tokens**, crie um token.
-3. No GitHub, em **Settings → Secrets and variables → Actions**, crie a
-   variável `EXPO_PROJECT_ID` com o ID do projeto e o secret `EXPO_TOKEN` com o
-   token.
-
-Sem esses dois valores, o workflow para antes de compilar o Android.
+<div align="center">
+<br>
+<img src="mobile/assets/wizard/reading-dark.png" alt="O mago do Librio lendo" width="110">
+<br>
+<sub>As obras e os quadrinhos nas imagens são fictícios, criados para esta página.</sub>
+</div>

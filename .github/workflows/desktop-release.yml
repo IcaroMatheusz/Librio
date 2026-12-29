@@ -14,7 +14,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check that the versions page has this release
+        run: node scripts/check-release-notes.mjs "$GITHUB_REF_NAME"
+
   windows:
+    needs: release-notes
     runs-on: windows-latest
 
     steps:
@@ -57,6 +67,7 @@ jobs:
           compression-level: 0
 
   android:
+    needs: release-notes
     runs-on: ubuntu-latest
 
     steps:
