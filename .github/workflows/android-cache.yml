@@ -72,9 +72,19 @@ jobs:
         working-directory: mobile
         run: npm ci
 
-      # No older cache is restored here: starting clean keeps the saved one
-      # from growing with files that are no longer used. The signing key is
-      # disposable, so the real one never reaches a cache.
+      # Starts from the previous cache, so only what changed is compiled.
+      - name: Restore previous cache
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.key.outputs.value }}
+          restore-keys: android-build-v1-
+
+      # The signing key is disposable, so the real one never reaches a cache.
       - name: Build Android project
         if: steps.lookup.outputs.cache-hit != 'true'
         env:

@@ -25,7 +25,9 @@ cd android
 chmod +x gradlew
 # Release embeds the Metro bundle in the APK. Debug APKs expect a
 # running Metro server and fail on a standalone phone install.
-./gradlew assembleRelease \
+# The :app: prefix matters: without it, Gradle also packages every library as
+# a separate AAR that nobody uses.
+./gradlew :app:assembleRelease \
   --build-cache \
   "-PreactNativeArchitectures=$architectures" \
   "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
