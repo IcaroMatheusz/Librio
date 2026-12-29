@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Updates from 'expo-updates';
+import { isVersionNewer } from './appVersion';
 
 const LATEST_RELEASE_API = 'https://api.github.com/repos/IcaroMatheusz/Librio/releases/latest';
 const APK_ASSET_NAME = 'librio-android.apk';
@@ -9,20 +10,6 @@ const DISMISSED_VERSION_KEY = 'librio.dismissed-android-update';
 export type AppUpdate =
   | { kind: 'apk'; version: string; downloadUrl: string }
   | { kind: 'ready'; version: string };
-
-function versionParts(value: string) {
-  return value.replace(/^v/i, '').split(/[.+-]/).map((part) => Number.parseInt(part, 10) || 0);
-}
-
-export function isVersionNewer(candidate: string, current: string) {
-  const next = versionParts(candidate);
-  const installed = versionParts(current);
-  for (let index = 0; index < Math.max(next.length, installed.length); index += 1) {
-    const delta = (next[index] ?? 0) - (installed[index] ?? 0);
-    if (delta !== 0) return delta > 0;
-  }
-  return false;
-}
 
 /** Downloads a version that runs on the installed APK, when there is one. */
 async function downloadUpdate(currentVersion: string): Promise<AppUpdate | null> {

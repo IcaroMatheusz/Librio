@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
-import { isVersionNewer } from "@shared/updates";
+import { isVersionNewer } from "@shared/appVersion";
 
 import { DownloadLink } from "../../components/site/AppPanels";
 import { SiteFoot, SiteTop } from "../../components/site/SiteFrame";

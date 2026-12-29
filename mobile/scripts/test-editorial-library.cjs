@@ -336,7 +336,8 @@ test('divide atividade à meia-noite, limita inatividade e grava snapshots isola
 
 test('contrato da atualização Android reconhece o APK esperado e distingue versões', async () => {
   const storage = memoryStorage();
-  const { checkForAppUpdate, dismissAppUpdate, isVersionNewer } = load('updates.ts', { '@react-native-async-storage/async-storage': storage, 'expo-updates': { isEnabled: false } });
+  const { isVersionNewer } = load('appVersion.ts');
+  const { checkForAppUpdate, dismissAppUpdate } = load('updates.ts', { '@react-native-async-storage/async-storage': storage, 'expo-updates': { isEnabled: false } });
   const previous = global.fetch;
   try {
     const url = 'https://example.test/Librio-Android.apk';
