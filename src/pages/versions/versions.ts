@@ -17,6 +17,28 @@ export interface Version {
 /** Novidades de cada versão, da mais nova para a mais antiga. Acrescente a próxima no topo antes de criar a tag. */
 export const VERSIONS: Version[] = [
   {
+    version: "0.16.0",
+    date: "2026-12-29",
+    title: "Anotações, personagens e mapas",
+    changes: {
+      both: [
+        "Selecione uma palavra no livro para ver a definição, ou um trecho para grifar, anotar ou guardar.",
+        "Uma lista de personagens da obra, com avatar, descrição e outros nomes.",
+        "Guarde os mapas da história e abra-os sem sair da leitura.",
+        "Banner próprio nas obras e coleções: use uma imagem sua ou busque o de um mangá, e remova quando quiser.",
+      ],
+      desktop: [
+        "Os mapas podem ficar em um painel ao lado da página.",
+        "Definições, grifos e notas também funcionam nos PDFs com texto.",
+      ],
+      mobile: [
+        "A miniatura da página aparece assim que você toca na barra de progresso, agora também nos PDFs.",
+        "Depois desta versão, a maioria das atualizações chega pelo próprio aplicativo, sem baixar outro APK.",
+        "O instalador ficou menor.",
+      ],
+    },
+  },
+  {
     version: "0.15.0",
     date: "2026-12-28",
     title: "Páginas que folheiam e balões com luz",
