@@ -38,8 +38,8 @@ enviar a página para lugar nenhum. Se algum sair errado, dá para corrigir.
 - **Quadro a quadro:** cada avanço amplia o próximo quadro.
 - **Modo mangá:** a leitura vai da direita para a esquerda, e o Librio lembra
   disso em cada obra ou coleção.
-- **Página dupla e rolagem:** as páginas formam pares sozinhas, ou seguem em uma
-  tira contínua com rolagem automática.
+- **Rolagem:** as páginas seguem em uma tira contínua, com rolagem automática.
+- **Página dupla:** no computador, as páginas formam pares sozinhas.
 - **Folhear:** a folha gira presa à lombada, como em um livro.
 - **Próxima edição:** termine uma e passe direto para a seguinte.
 
@@ -57,7 +57,7 @@ enviar a página para lugar nenhum. Se algum sair errado, dá para corrigir.
 </table>
 
 - Fonte, tamanho, entrelinha, margens, alinhamento e tema da página.
-- Uma ou duas colunas, ou rolagem.
+- Páginas ou rolagem, com uma ou duas colunas no computador.
 - Tempo que falta, calculado pelo seu ritmo de leitura.
 - Um controle para escurecer a tela à noite.
 
@@ -105,8 +105,9 @@ Você também pode guardar os mapas da história para abrir durante a leitura.
 
 <img src="docs/readme/celular.webp" alt="Quatro telas do aplicativo: estante escura, volumes, estatísticas e estante clara" width="100%">
 
-O aplicativo para Android tem a mesma estante e os mesmos modos de leitura. Ele
-importa pastas inteiras e abre sem internet o que já está no aparelho.
+O aplicativo para Android também tem a leitura guiada pelos balões, o quadro a
+quadro e as anotações. Ele importa pastas inteiras e abre sem internet o que já
+está no aparelho.
 
 ## Onde usar
 
@@ -184,5 +185,5 @@ Supabase, os comandos, o aplicativo do celular e a publicação de versões.
 <br>
 <img src="mobile/assets/wizard/reading-dark.png" alt="O mago do Librio lendo" width="110">
 <br>
-<sub>As obras e os quadrinhos nas imagens são fictícios, criados para esta página.</sub>
+<sub>As obras da estante e o quadrinho das imagens são fictícios, criados para esta página.</sub>
 </div>
