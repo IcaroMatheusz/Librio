@@ -44,6 +44,7 @@ import { nativeMedia } from '../../src/lib/nativeMedia';
 import { AppSheet, useFeedback } from '../../src/components/AppSheet';
 import { contextChapters } from '../../src/lib/readerContext';
 import { validReadingContext, workId } from '../../src/lib/organization';
+import { useReadingNotes } from '../../src/components/notebook/useReadingNotes';
 import { useReadingActivity } from '../../src/lib/useReadingActivity';
 import { ShelfAccess } from '../../src/components/ShelfAccess';
 
@@ -145,12 +146,15 @@ function saveCheckpoint(source: Source, checkpoint: Checkpoint, syncCloud: boole
 }
 
 export default function Reader() {
-  const { id, localKey, uri, volume, offline, remote, context, contextId } = useLocalSearchParams<Target>();
+  const { id, localKey, uri, volume, offline, remote, context, contextId, mark } = useLocalSearchParams<Target>();
   return <ShelfAccess guest={offline === '1' || id === 'external'}>
-    <ReaderSequence key={JSON.stringify([id, localKey, uri, volume, offline, remote, context, contextId])}
-      initial={{ id, localKey, uri, volume, offline, remote, context, contextId }} />
+    <ReaderSequence key={JSON.stringify([id, localKey, uri, volume, offline, remote, context, contextId, mark])}
+      initial={{ id, localKey, uri, volume, offline, remote, context, contextId, mark }} />
   </ShelfAccess>;
 }
+
+/** A miniatura espera o documento abrir. */
+const noPage: LoadPage = () => Promise.reject(new Error('PDF ainda fechado.'));
 
 function ReaderSequence({ initial }: { initial: Target }) {
   const [selection, setSelection] = useState<{ target: Target; edge?: ChapterEdge; revision: number }>({ target: initial, revision: 0 });
@@ -164,7 +168,7 @@ function ReaderSequence({ initial }: { initial: Target }) {
     openChapter={(target, edge) => setSelection((current) => ({ target, edge, revision: current.revision + 1 }))} />;
 }
 
-function ReadingSession({ id, localKey, uri, volume, offline, remote, context, contextId, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
+function ReadingSession({ id, localKey, uri, volume, offline, remote, context, contextId, mark, edge, retry, openChapter, mode, setMode, fontScale, setFontScale, controls, setControls }:
   Target & ReadingControls & { edge?: ChapterEdge; retry: () => void; openChapter: (target: Target, edge: ChapterEdge) => void }) {
   const s = useStyles();
   const notify = useFeedback();
@@ -172,9 +176,12 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     const candidate = { kind: context, id: contextId };
     return validReadingContext(candidate) ? candidate : undefined;
   }, [context, contextId]);
-  const short = useWindowDimensions().height < 460;
+  const window = useWindowDimensions();
+  const short = window.height < 460;
+  const roomy = window.width >= 600;
   const [browsing, setBrowsing] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
+  const runEpub = useCallback((script: string) => epub.current?.injectJavaScript(script), []);
   const [correcting, setCorrecting] = useState(false);
   const [bars, setBars] = useState({ top: 0, bottom: 0 });
   const { mode: appearance, colors, setPreference } = useLibraryTheme();
@@ -515,6 +522,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
     if (moving.current) return;
     try {
       const message = JSON.parse(event.nativeEvent.data);
+      if (notes.onMessage(message)) return;
       if (message.type === 'tap') setControls((value) => !value);
       if (message.type === 'boundary' && (message.direction === -1 || message.direction === 1)) {
         if (message.direction === 1 && chapters.next && look.betweenChapters) setEnding(true);
@@ -593,13 +601,6 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const zones = useZonePreview(look.tapLayout, look.tapInverted, mode === 'manga');
   const scrollable = !textMode && mode === 'vertical';
   const scrollingOn = autoScrolling && scrollable && ready;
-  // The controls hide by themselves, as on the desktop, unless a sheet is open or the reader turned it off.
-  const holdControls = adjusting || browsing || correcting || ending || !look.autoHide;
-  useEffect(() => {
-    if (!ready || !showControls || holdControls) return;
-    const timer = setTimeout(() => setControls(false), 5000);
-    return () => clearTimeout(timer);
-  }, [holdControls, ready, setControls, showControls, touches]);
   // Reaching the kept place again, by any way, already is going back.
   const shownPlace = textMode ? epubStats.screen : page;
   if (origin && !origin.left && shownPlace !== origin.at) setOrigin({ ...origin, left: true });
@@ -681,10 +682,39 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
   const loadPage = useMemo<LoadPage | undefined>(() => pages.length ? async (number) => pages[number - 1]
     : comicIndex ? (number, signal) => comicIndex.getPage(number, signal) : undefined, [comicIndex, pages]);
   const pdf = source?.format === 'pdf';
+  const jumpToPassage = useCallback(() => {
+    lastReading.current = null;
+    setOrigin((current) => current ?? { at: epubStats.screen, left: false });
+  }, [epubStats.screen]);
+  const [mapping, setMapping] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [scrubbed, setScrubbed] = useState(false);
+  const scrub = useCallback((active: boolean) => { setScrubbing(active); if (active) setScrubbed(true); }, []);
   const canGuide = canFindBalloons && !!source && !textMode && (!pdf || !!nativeMedia?.exportPdfPage);
   const guided = canGuide && ready && (look.balloons || look.panels) && mode !== 'vertical';
   const panelMode = guided && look.panels;
-  const loadPdfPage = usePdfPages(guided && pdf ? source.file.uri : undefined);
+  const loadPdfPage = usePdfPages(pdf && (guided || mapping) ? source.file.uri : undefined);
+  // As miniaturas têm a própria cópia do PDF, aberta só no primeiro toque na barra.
+  const pdfThumbs = usePdfPages(pdf && scrubbed ? source.file.uri : undefined);
+  const loadThumb = pdf ? (nativeMedia?.exportPdfPage ? pdfThumbs ?? noPage : undefined) : loadPage;
+  const notes = useReadingNotes({ account: source?.account, work: source?.work, format: source?.format, ready, run: runEpub, page,
+    loadPage: pdf ? loadPdfPage : loadPage, bottom: showControls ? bars.bottom : 0, onJump: jumpToPassage });
+  // As páginas de um PDF só viram imagem enquanto as anotações estão abertas.
+  if (mapping !== !!notes.showing) setMapping(!!notes.showing);
+  // The controls hide by themselves, as on the desktop, unless a sheet is open or the reader turned it off.
+  const holdControls = scrubbing || notes.active || adjusting || browsing || correcting || ending || !look.autoHide;
+  useEffect(() => {
+    if (!ready || !showControls || holdControls) return;
+    const timer = setTimeout(() => setControls(false), 5000);
+    return () => clearTimeout(timer);
+  }, [holdControls, ready, setControls, showControls, touches]);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!mark || !ready || !textMode || !notes.loaded || opened.current) return;
+    opened.current = true;
+    const target = notes.notebook.marks.find(({ id }) => id === mark);
+    if (target) notes.go(target);
+  }, [mark, notes, ready, textMode]);
   function toggleBalloons() {
     const on = !(guided && !panelMode);
     setLook({ balloons: on, panels: false });
@@ -813,6 +843,10 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
                 </Text>
               )}
             </View>
+            {roomy && notes.available && ready && <>
+              <IconButton icon="notebook-pen" label="Anotações e personagens" onPress={() => notes.show(textMode ? 'marks' : 'characters')} />
+              <IconButton icon="map" label="Mapas salvos" onPress={() => notes.show('maps')} />
+            </>}
             {canGuide && ready && <IconButton icon="frame" label={panelMode ? 'Desligar o quadro a quadro' : 'Ler quadro a quadro'} onPress={togglePanels}
               color={panelMode ? colors.accent : undefined} style={panelMode && { backgroundColor: colors.accentSoft }} />}
             {canGuide && ready && <IconButton icon="message-circle" label={guided && !panelMode ? 'Desligar o modo balões' : 'Ler balão por balão'} onPress={toggleBalloons}
@@ -835,7 +869,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
             {needsComicLayout && <Text style={s.meta} accessibilityLiveRegion="polite">Preparando a rolagem…</Text>}
             <View style={short && s.grow}>
             <ReadingProgress page={textMode ? epubStats.screen : page} total={textMode ? epubStats.screens : total}
-              screen={textMode} reversed={!textMode && mode === 'manga'} load={loadPage} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage}
+              screen={textMode} reversed={!textMode && mode === 'manga'} load={loadThumb} onScrub={scrub} requested={textMode ? undefined : requestedPage.current} onSelect={jumpToPage}
               marks={textMode ? epubMarks : undefined} />
             </View>
             {/* In manga the next page is on the left, so the buttons trade places with it. */}
@@ -860,10 +894,14 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
             {!short && balloonSettings}
             {!short && (textMode ? quickReading : modePicker)}
             {!short && autoScrollButton}
+            {!roomy && notes.available && <View style={s.dockRow}>
+              <LibraryButton label="Anotações" accessibleName="Anotações e personagens" icon="notebook-pen" variant="secondary" style={s.grow} onPress={() => notes.show(textMode ? 'marks' : 'characters')} />
+              <LibraryButton label="Mapas" accessibleName="Mapas salvos" icon="map" variant="secondary" style={s.grow} onPress={() => notes.show('maps')} />
+            </View>}
             </View>
           </Animated.View>
         )}
-        {ready && origin && !ending && (
+        {ready && origin && shownPlace !== origin.at && !ending && (
           <ReturnSpot label={`Voltar à ${textMode ? 'tela' : 'pág.'} ${origin.at}`} page={origin.at} load={textMode ? undefined : loadPage}
             bottom={showControls ? bars.bottom : 0} onReturn={() => { const at = origin.at; setOrigin(null); jumpToPage(at); }}
             onDismiss={() => setOrigin(null)} />
@@ -872,6 +910,7 @@ function ReadingSession({ id, localKey, uri, volume, offline, remote, context, c
           <ChapterEnd index={chapters.index} count={chapters.count} bottom={0}
             onNext={() => { setEnding(false); crossChapter(1); }} onStay={() => setEnding(false)} />
         )}
+        {ready && !rsvpActive && notes.layer}
         {loadPage && <PageGrid page={page} total={total} visible={browsing && ready} load={loadPage} onClose={() => setBrowsing(false)}
           onPick={(next) => { setBrowsing(false); jumpToPage(next); }} />}
         <AppSheet title="Ajustes da leitura" visible={adjusting && ready} onClose={() => setAdjusting(false)}>

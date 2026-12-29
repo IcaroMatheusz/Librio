@@ -18,13 +18,14 @@ interface ScrollPagesProps {
   view: { width: number; height: number };
   columnWidth: number;
   onPage: (page: number, atEnd: boolean) => void;
-  onTap: () => void;
+  onTap: (event: React.MouseEvent) => void;
+  onText?: () => void;
   end: ReactNode;
   ref: Ref<ScrollPagesHandle>;
 }
 
 /** Rolagem contínua: todas as alturas são conhecidas, só as páginas próximas existem no DOM. */
-export function ScrollPages({ source, page, view, columnWidth, onPage, onTap, end, ref }: ScrollPagesProps) {
+export function ScrollPages({ source, page, view, columnWidth, onPage, onTap, onText, end, ref }: ScrollPagesProps) {
   const container = useRef<HTMLDivElement>(null);
   const width = Math.round(columnWidth);
   const { heights, offsets, total } = useMemo(() => {
@@ -99,7 +100,7 @@ export function ScrollPages({ source, page, view, columnWidth, onPage, onTap, en
       <div className="relative mx-auto" style={{ width, height: total }}>
         {visible.map((index) => (
           <div key={index} className="absolute left-0" style={{ top: offsets[index] }}>
-            <PageView source={source} index={index} size={{ width, height: heights[index] }} />
+            <PageView source={source} index={index} size={{ width, height: heights[index] }} onText={onText} />
           </div>
         ))}
       </div>

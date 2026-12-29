@@ -18,3 +18,19 @@ export function bannerGeometry(width: number, height: number, imageWidth: number
   const artHeight = Math.max(height, imageHeight * scale);
   return { width: artWidth, height: artHeight, left: -(artWidth - width) * frame.x, top: -(artHeight - height) * frame.y };
 }
+
+/** Largura do topo da obra e altura do banner em uma janela Full HD do desktop. */
+export const bannerMinimum = { width: 1700, height: 400 };
+
+export const bannerFits = (width: number, height: number) => width >= bannerMinimum.width && height >= bannerMinimum.height;
+
+/** Até onde dá para aproximar sem esticar a imagem além dos próprios pixels. */
+export function bannerMaxZoom(imageWidth: number, imageHeight: number) {
+  if (!(imageWidth > 0 && imageHeight > 0)) return 1;
+  return clamp(Math.min(imageWidth / bannerMinimum.width, imageHeight / bannerMinimum.height), 1, 2.6);
+}
+
+/** Redução para guardar: no máximo `maxSide`, sem deixar o banner menor que o mínimo. */
+export function bannerScale(width: number, height: number, maxSide: number) {
+  return Math.min(1, Math.max(maxSide / Math.max(width, height), bannerMinimum.width / width, bannerMinimum.height / height));
+}

@@ -3,6 +3,8 @@ import { FlatList, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { BookIcon, Screen, useResponsiveLayout } from '../src/components/atoms';
 import { AppSheet, useFeedback } from '../src/components/AppSheet';
+import { NotebookPanel } from '../src/components/notebook/NotebookPanel';
+import { useNotebook } from '../src/lib/useNotebook';
 import { MainMenu } from '../src/components/MainMenu';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { CollectionForm, EditorialImage, WorkEditor, type CollectionSection } from '../src/components/EditorialForms';
@@ -19,6 +21,7 @@ import { refreshLocalEditorial } from '../src/lib/local';
 import { generateLocalCover } from '../src/lib/localCovers';
 import { catalogReference } from '../src/lib/publicBibliography';
 import { readVolumeHistory } from '../src/lib/readingHistory';
+import type { Notebook } from '../src/lib/notebook';
 import { mergeVolumeCollections, volumeCards } from '../src/lib/volumeShelf';
 import type { Book } from '../src/lib/types';
 
@@ -66,6 +69,7 @@ function Details() {
   const [edit, setEdit] = useState<Editorial>();
   const [gridPreference, setGridPreference] = useState<boolean>();
   const [menu, setMenu] = useState(false);
+  const [annotating, setAnnotating] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const grid = gridPreference ?? kind === 'series';
 
@@ -100,6 +104,7 @@ function Details() {
   ) : [], [allGroups, data?.volumeHistory, kind, lookup]);
   const group = allGroups.find((entry) => entry.id === id);
   const work = kind === 'work' ? entries.find((entry) => entry.key === id) : undefined;
+  const notebook = useNotebook(account, work?.key);
   const members = useMemo(() => [...new Map((group?.members ?? []).map((member) => {
     const work = lookup.get(member.work)?.key ?? member.work;
     return [work, { ...member, work }];
@@ -209,6 +214,7 @@ function Details() {
         {(collectionsFor ?? []).map((collection) => <ActionRow key={collection.id} icon={collection.kind === 'series' ? 'library-big' : 'layers'}
           label={collection.title} detail={collection.kind === 'series' ? 'Série desta obra' : 'Volume desta obra'} onPress={() => openGroup(collection)} />)}
         <ActionRow icon="plus" label="Colocar em um volume ou série" onPress={() => setMenu(true)} />
+        <ActionRow icon="notebook-pen" label="Anotações, personagens e mapas" detail={notebookSummary(notebook.notebook)} onPress={() => setAnnotating(true)} />
         <ActionRow icon="pencil" label="Editar informações" onPress={() => setEdit(work.editorial)} />
         <ActionRow icon={work.offline ? 'smartphone' : 'download'} label={work.offline ? 'Gerenciar cópias' : 'Guardar para ler offline'}
           detail={work.offline ? 'Disponível neste aparelho' : 'Hoje esta obra precisa de internet'}
@@ -284,9 +290,21 @@ function Details() {
           onPress={() => { closeMenu(); removeGroup(actionCollection); }} />
       </>}
     </AppSheet>}
+    {annotating && work && <AppSheet title="Anotações da obra" visible onClose={() => setAnnotating(false)}>
+      <NotebookPanel access={notebook} format={work.format} onOpen={(mark) => {
+        setAnnotating(false);
+        router.push({ pathname: '/reader/[id]', params: { ...readingTarget(work, guest), mark: mark.id } });
+      }} />
+    </AppSheet>}
     {!!form && <CollectionForm key={form.id} group={form} entries={entries} initialSection={formSection} close={() => setForm(undefined)} save={save} />}
     {!!edit && <WorkEditor initial={edit} close={() => setEdit(undefined)} save={saveWork} />}
   </Screen>;
+}
+
+function notebookSummary({ marks, characters, maps }: Notebook) {
+  const count = (items: unknown[], one: string, many: string) => items.length ? `${items.length} ${items.length === 1 ? one : many}` : '';
+  return [count(marks, 'trecho', 'trechos'), count(characters, 'personagem', 'personagens'), count(maps, 'mapa', 'mapas')].filter(Boolean).join(' · ')
+    || 'Guardados só neste aparelho';
 }
 
 function ActionRow({ icon, label, detail, onPress }: { icon: LibraryIcon; label: string; detail?: string; onPress: () => void }) {

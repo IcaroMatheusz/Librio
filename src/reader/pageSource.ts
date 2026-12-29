@@ -23,6 +23,8 @@ export interface PageSource {
   /** Página em boa resolução para procurar e recortar balões. Quem pede fecha a imagem. */
   bitmap(index: number): Promise<ImageBitmap>;
   thumbnail(index: number): Promise<string>;
+  /** Monta o texto selecionável da página, quando o arquivo tem texto. */
+  text?(index: number, container: HTMLElement): Promise<void>;
   dispose(): void;
 }
 
@@ -438,6 +440,12 @@ async function openPdf(file: Blob, onProgress: SourceProgress): Promise<PageSour
         thumbnails.set(index, thumbnail);
       }
       return thumbnail;
+    },
+    async text(index, container) {
+      const page = await pdf.getPage(index + 1);
+      const content = await page.getTextContent();
+      if (closed || content.items.length === 0) return;
+      await new pdfjs.TextLayer({ textContentSource: content, container, viewport: page.getViewport({ scale: 1 }) }).render();
     },
     dispose() {
       canvases.clear();

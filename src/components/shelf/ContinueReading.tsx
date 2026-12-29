@@ -11,6 +11,7 @@ import { progressKeyOf } from "../../shelf/shelfData";
 import { IconButton, ProgressBar } from "../../ui/controls";
 import { anchorBelow } from "../../ui/styles";
 import { Cover } from "../Cover";
+import { BannerImage } from "./Banner";
 
 /** A leitura mais recente aberta sobre a mesa, com as demais ao alcance. */
 export function ContinueReading() {
@@ -26,8 +27,16 @@ export function ContinueReading() {
   };
   const collection = first.context && first.context.kind !== "category" ? contextTitle(shelf, first.context) : undefined;
 
+  const { banner, bannerFrame } = first.entry.editorial;
+
   return (
-    <section aria-labelledby="continue-title" className="mt-6 grid gap-6 rounded-2xl bg-[linear-gradient(115deg,#211D30,#32274F_65%,#2B1F24)] p-5 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:p-6">
+    <section aria-labelledby="continue-title" className="relative isolate mt-6 grid gap-6 rounded-2xl bg-[linear-gradient(115deg,#211D30,#32274F_65%,#2B1F24)] p-5 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:p-6">
+      {banner && (
+        <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden rounded-2xl">
+          <BannerImage source={banner} frame={bannerFrame} />
+          <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(23_20_34/0.92),rgb(23_20_34/0.62)_50%,rgb(23_20_34/0.86)_80%)]" />
+        </div>
+      )}
       <h2 id="continue-title" className="sr-only">
         Continuar lendo
       </h2>

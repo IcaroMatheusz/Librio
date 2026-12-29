@@ -24,6 +24,7 @@ import {
 import { tapAction } from "@shared/tapZones";
 
 import type { EpubContentNode, EpubDocument } from "../services/epubReaderService";
+import { useReadingNotes } from "../notebook/useReadingNotes";
 import { Button, IconButton, Segmented, Select } from "../ui/controls";
 import { useAppTheme } from "../ui/theme";
 import { firstVisibleWord, wordRect, wordsOf } from "./epubText";
@@ -103,6 +104,10 @@ export interface EpubPosition {
 
 interface EpubReaderProps {
   book: EpubDocument;
+  /** Identidade da obra, para as anotações. */
+  work: string;
+  /** Passagem pedida ao abrir; a posição salva fica guardada para voltar. */
+  initialPlace?: { section: number; word: number };
   initialWord: number | undefined;
   initialPercent: number;
   title: string;
@@ -123,6 +128,8 @@ interface EpubReaderProps {
 
 export function EpubReader({
   book,
+  work,
+  initialPlace,
   initialWord,
   initialPercent,
   title,
@@ -155,10 +162,14 @@ export function EpubReader({
     (word: number) => Math.max(0, starts.findLastIndex((start, index) => start <= word && (chapterWords[index].length > 0 || start < word))),
     [chapterWords, starts],
   );
-  const [word, setWord] = useState(() => {
-    const saved = initialWord ?? Math.round((Math.min(99.9, initialPercent) / 100) * total);
-    return Math.max(0, Math.min(Math.max(0, total - 1), saved));
+  const [saved] = useState(() => {
+    const place = initialWord ?? Math.round((Math.min(99.9, initialPercent) / 100) * total);
+    return Math.max(0, Math.min(Math.max(0, total - 1), place));
   });
+  const asked = initialPlace && initialPlace.section < starts.length;
+  const [word, setWord] = useState(() =>
+    asked ? Math.min(Math.max(0, total - 1), starts[initialPlace.section] + initialPlace.word) : saved,
+  );
   const [chapter, setChapter] = useState(() => chapterAt(word));
   const [screen, setScreen] = useState({ index: 0, count: 1 });
   const [fontSize, setFontSize] = useState(loadFontSize);
@@ -169,7 +180,7 @@ export function EpubReader({
   const [rsvp, setRsvp] = useState<false | "paused" | "playing">(false);
   const [atEnd, setAtEnd] = useState(false);
   /** Palavra de onde um salto saiu, para voltar a ela. */
-  const [origin, setOrigin] = useState<number>();
+  const [origin, setOrigin] = useState(asked && saved > 0 && saved !== word ? saved : undefined);
   const [autoScroll, setAutoScroll] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -383,6 +394,20 @@ export function EpubReader({
 
   const wheelAt = useRef(0);
   const current = book.chapters[chapter];
+  const notes = useReadingNotes({
+    work,
+    format: "epub",
+    root: viewport,
+    attribute: "data-chapter",
+    revision: scrolling || chapter,
+    section: chapter,
+    where: (section) => book.chapters[section]?.title ?? "",
+    onOpen: (place) => {
+      remember();
+      openChapter(place.section, place.word);
+    },
+    mapSources: () => ({ images: book.imageUrls }),
+  });
   const closePanel = useCallback(() => setPanel(false), []);
   const chapterEnd = starts[chapter] + chapterWords[chapter].length;
   const chapterTitles = book.chapters.map(({ title: name }) => name);
@@ -405,6 +430,7 @@ export function EpubReader({
   return (
     <div
       ref={frame}
+      style={{ right: notes.dock }}
       className={`absolute inset-0 overflow-hidden bg-canvas text-ink ${chrome.cursorHidden ? "cursor-none" : ""}`}
       onWheel={(event) => {
         if (scrolling || panel || rsvp || Math.abs(event.deltaY) < 8 || event.timeStamp - wheelAt.current < 280) return;
@@ -416,7 +442,7 @@ export function EpubReader({
         className="size-full"
         style={pageColors}
         onClick={(event) => {
-          if (window.getSelection()?.toString()) return;
+          if (notes.tap(event.clientX, event.clientY)) return;
           if (zones.shown) zones.hide();
           if (scrolling) return chrome.toggle();
           const action = tapAction(event.clientX / view.width, event.clientY / view.height, tapLayout, tapInverted, reversed);
@@ -466,6 +492,7 @@ export function EpubReader({
 
       <ReaderBars
         chrome={chrome}
+        docked={notes.dock > 0}
         title={title}
         subtitle={current.title}
         onBack={onBack}
@@ -490,6 +517,7 @@ export function EpubReader({
               ))}
             </Select>
             <IconButton label="Mapa do livro" icon={MapIcon} onClick={() => setMap(true)} />
+            {notes.buttons}
             <IconButton label="Diminuir o texto" hint="−" icon={AArrowDown} disabled={fontSize <= 14} onClick={() => changeFont(-1)} />
             <IconButton label="Aumentar o texto" hint="+" icon={AArrowUp} disabled={fontSize >= 32} onClick={() => changeFont(1)} />
             {scrolling && (
@@ -662,6 +690,7 @@ export function EpubReader({
         </ReaderPanel>
       )}
 
+      {notes.layer}
       {map && (
         <BookMap
           titles={chapterTitles}

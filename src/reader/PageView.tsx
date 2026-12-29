@@ -10,10 +10,12 @@ interface PageViewProps {
   source: PageSource;
   index: number;
   size: PageSize;
+  /** O texto da página ficou pronto para seleção. Sem isto, a página é só a imagem. */
+  onText?: () => void;
 }
 
 /** Com `crop`, `size` é o tamanho da parte cortada; a página inteira passa por trás, deslocada. */
-export function PageView({ source, index, size, crop }: PageViewProps & { crop?: Box }) {
+export function PageView({ source, index, size, crop, onText }: PageViewProps & { crop?: Box }) {
   const [failed, setFailed] = useState(false);
   const full = crop ? { width: Math.round(size.width / crop.width), height: Math.round(size.height / crop.height) } : size;
   return (
@@ -39,7 +41,10 @@ export function PageView({ source, index, size, crop }: PageViewProps & { crop?:
         ) : source.image ? (
           <ImagePage source={source} index={index} onFail={() => setFailed(true)} />
         ) : (
-          <CanvasPage source={source} index={index} size={full} onFail={() => setFailed(true)} />
+          <>
+            <CanvasPage source={source} index={index} size={full} onFail={() => setFailed(true)} />
+            {onText && source.text && <TextPage source={source} index={index} size={full} onText={onText} />}
+          </>
         )}
       </div>
     </div>
@@ -102,6 +107,39 @@ function ImagePage({ source, index, onFail }: { source: PageSource; index: numbe
   ) : (
     <PageWait source={source} index={index} />
   );
+}
+
+/** O texto do PDF, transparente e no lugar exato, por cima do desenho da página. */
+function TextPage({ source, index, size, onText }: PageViewProps & { onText: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = ref.current;
+    if (!container) return;
+    // Cada montagem usa um elemento novo: uma troca rápida não mistura duas páginas.
+    const layer = document.createElement("div");
+    layer.className = "pdf-text";
+    let active = true;
+    // A imagem da página vem primeiro.
+    const timer = window.setTimeout(() => {
+      source.text!(index, layer).then(
+        () => {
+          if (!active || !layer.childElementCount) return;
+          layer.dataset.textPage = String(index);
+          container.replaceChildren(layer);
+          onText();
+        },
+        () => {
+          // Sem o texto, a página continua legível como imagem.
+        },
+      );
+    }, 150);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      layer.remove();
+    };
+  }, [index, onText, source]);
+  return <div ref={ref} className="absolute inset-0" style={{ "--total-scale-factor": size.width / source.sizes[index].width } as React.CSSProperties} />;
 }
 
 function CanvasPage({ source, index, size, onFail }: PageViewProps & { onFail: () => void }) {

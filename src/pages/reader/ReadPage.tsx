@@ -73,13 +73,15 @@ export default function ReadPage() {
 
   const requested = { kind: params.get("context"), id: params.get("id") };
   const edge = params.get("edge");
+  const at = params.get("at") ?? undefined;
   if (frozen && frozen.key === (entry?.key ?? frozen.key) && (entry || frozen.key === key)) {
     return (
       <OpenBook
-        key={`${frozen.key}:${edge ?? ""}`}
+        key={`${frozen.key}:${edge ?? ""}:${at ?? ""}`}
         entry={frozen}
         requested={validReadingContext(requested) ? requested : undefined}
         edge={edge === "start" || edge === "end" ? edge : undefined}
+        place={parsePlace(at)}
       />
     );
   }
@@ -100,7 +102,18 @@ export default function ReadPage() {
   );
 }
 
-function OpenBook({ entry, requested, edge }: { entry: ShelfEntry; requested?: ReadingContext; edge?: "start" | "end" }) {
+interface Place {
+  section: number;
+  word: number;
+}
+
+/** "3.120": capítulo ou página, e a palavra dentro dele. */
+function parsePlace(at: string | undefined): Place | undefined {
+  const match = at?.match(/^(\d{1,6})\.(\d{1,9})$/);
+  return match ? { section: Number(match[1]), word: Number(match[2]) } : undefined;
+}
+
+function OpenBook({ entry, requested, edge, place }: { entry: ShelfEntry; requested?: ReadingContext; edge?: "start" | "end"; place?: Place }) {
   const shelf = useShelf();
   const navigate = useNavigate();
   const [opened, setOpened] = useState<Opened>();
@@ -141,7 +154,7 @@ function OpenBook({ entry, requested, edge }: { entry: ShelfEntry; requested?: R
     setAttempt((value) => value + 1);
   }
 
-  if (opened) return <Reading entry={entry} opened={opened} context={context} edge={edge} onBack={back} />;
+  if (opened) return <Reading entry={entry} opened={opened} context={context} edge={edge} place={place} onBack={back} />;
 
   return (
     <main className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 bg-canvas p-6 text-center">
@@ -196,12 +209,14 @@ function Reading({
   opened,
   context,
   edge,
+  place,
   onBack,
 }: {
   entry: ShelfEntry;
   opened: Opened;
   context: ReadingContext | undefined;
   edge?: "start" | "end";
+  place?: Place;
   onBack: () => void;
 }) {
   const shelf = useShelf();
@@ -281,6 +296,8 @@ function Reading({
   }, [betweenEditions, next, openNext, previous]);
 
   const count = opened.kind === "pages" ? opened.source.count : 0;
+  const savedPage = opened.kind === "pages" ? positionInChapter(count, entry.checkpoint.page, entry.checkpoint.percent, edge) - 1 : 0;
+  const askedPage = place && Math.min(count - 1, place.section);
   const onPages = useCallback(
     (page: number, lastVisible: number) => {
       const percent = percentAt(lastVisible, count);
@@ -369,7 +386,9 @@ function Reading({
         <FixedReader
           source={opened.source}
           work={entry.key}
-          initialPage={positionInChapter(count, entry.checkpoint.page, entry.checkpoint.percent, edge) - 1}
+          format={entry.format}
+          initialPage={askedPage ?? savedPage}
+          savedPage={askedPage !== undefined && savedPage > 0 && savedPage !== askedPage ? savedPage : undefined}
           title={entry.title}
           subtitle={subtitle}
           settings={settings}
@@ -389,6 +408,8 @@ function Reading({
       ) : (
         <EpubReader
           book={opened.book}
+          work={entry.key}
+          initialPlace={place}
           initialWord={edge === "start" ? 0 : edge === "end" ? Number.MAX_SAFE_INTEGER : entry.checkpoint.epubWord}
           initialPercent={entry.checkpoint.percent}
           title={entry.title}

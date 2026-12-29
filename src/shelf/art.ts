@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { bannerFits, bannerMinimum, bannerScale } from "@shared/bannerFraming";
 
 /**
  * Capas de coleções e banners escolhidos pelo leitor. Só a referência
@@ -16,13 +17,35 @@ function database(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveArt(image: File, maxSide: number): Promise<string> {
+export async function saveArt(image: Blob, maxSide: number): Promise<string> {
+  return store(image, (width, height) => Math.min(1, maxSide / Math.max(width, height)));
+}
+
+/** Recusa imagens que ficariam esticadas no card "Continuar lendo" ou no topo da obra. */
+export async function saveBanner(image: Blob): Promise<string> {
+  return store(image, (width, height) => {
+    if (!bannerFits(width, height)) {
+      throw new Error(
+        `Esta imagem tem ${width} × ${height} px e ficaria sem nitidez. Escolha uma com pelo menos ${bannerMinimum.width} × ${bannerMinimum.height} px.`,
+      );
+    }
+    return bannerScale(width, height, 2600);
+  });
+}
+
+async function store(image: Blob, scaleFor: (width: number, height: number) => number): Promise<string> {
   if (!image.type.startsWith("image/")) throw new Error("Escolha um arquivo de imagem.");
   if (image.size > 25 * 1024 * 1024) throw new Error("Escolha uma imagem de até 25 MB.");
   const bitmap = await createImageBitmap(image).catch(() => {
     throw new Error("Não foi possível ler esta imagem.");
   });
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  let scale: number;
+  try {
+    scale = scaleFor(bitmap.width, bitmap.height);
+  } catch (error) {
+    bitmap.close();
+    throw error;
+  }
   const canvas = new OffscreenCanvas(
     Math.max(1, Math.round(bitmap.width * scale)),
     Math.max(1, Math.round(bitmap.height * scale)),

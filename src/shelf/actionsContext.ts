@@ -13,6 +13,7 @@ export interface ShelfActions {
   createCollection: (kind: Collection["kind"], works?: ShelfEntry[]) => void;
   editCollection: (collection: Collection) => void;
   editWork: (entry: ShelfEntry) => void;
+  editBanner: (entry: ShelfEntry) => void;
   editMany: (entries: ShelfEntry[]) => void;
   addToVolume: (entries: ShelfEntry[]) => void;
   renameCategory: (category: string) => void;

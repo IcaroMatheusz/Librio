@@ -73,6 +73,8 @@
 
 :root {
   --titlebar: 0px;
+  /* Altura dos botões da janela, que flutuam sobre o conteúdo. */
+  --window-controls: 0px;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
   font-synthesis: none;
@@ -83,6 +85,11 @@
 
 :root[data-desktop] {
   --titlebar: 38px;
+  --window-controls: 38px;
+}
+
+:root[data-desktop]:fullscreen {
+  --window-controls: 0px;
 }
 
 body {
@@ -389,4 +396,87 @@ body {
   margin: 0 auto;
   object-fit: contain;
   break-inside: avoid;
+}
+
+/* Anotações: desenhadas pelo navegador por cima do texto, sem mudar os elementos do livro. */
+::highlight(librio-gold) {
+  background-color: rgb(250 204 21 / 0.42);
+}
+
+::highlight(librio-rose) {
+  background-color: rgb(255 99 132 / 0.38);
+}
+
+::highlight(librio-blue) {
+  background-color: rgb(56 152 255 / 0.36);
+}
+
+::highlight(librio-green) {
+  background-color: rgb(34 197 120 / 0.36);
+}
+
+::highlight(librio-sentence) {
+  text-decoration: underline 2px #c99700;
+}
+
+::highlight(librio-character) {
+  text-decoration: underline 2px dotted #a685ff;
+}
+
+/* Texto invisível sobre a página do PDF, para selecionar. As medidas vêm do PDF.js. */
+.pdf-text {
+  --min-font-size: 1;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+  user-select: none;
+}
+
+.pdf-text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.pdf-text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.pdf-text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.pdf-text .markedContent {
+  display: contents;
+}
+
+.pdf-text > :not(.markedContent),
+.pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-text ::selection {
+  background: rgb(112 8 231 / 0.32);
+  color: transparent;
 }

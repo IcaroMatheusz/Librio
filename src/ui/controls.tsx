@@ -230,12 +230,15 @@ export function Dialog({
   children,
   footer,
   wide,
+  full,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** Ocupa quase toda a janela, para imagens. */
+  full?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -254,8 +257,10 @@ export function Dialog({
         event.preventDefault();
         onClose();
       }}
-      className={`enter m-auto max-h-[min(88dvh,860px)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink open:flex ${
-        wide ? "max-w-3xl" : "max-w-md"
+      className={`enter mx-auto w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink open:flex ${
+        full
+          ? "mt-[calc(1rem+var(--window-controls))] mb-4 h-[calc(100dvh-2rem-var(--window-controls))] max-h-none max-w-none"
+          : `my-auto max-h-[min(88dvh,860px)] ${wide ? "max-w-3xl" : "max-w-md"}`
       }`}
     >
       <header className="flex items-center justify-between gap-4 border-b border-line py-3 pr-3 pl-5">

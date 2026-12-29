@@ -11,6 +11,7 @@ import { AppSheet, useFeedback } from './AppSheet';
 import { FormField } from './AccountForm';
 import { SegmentControl } from './SegmentControl';
 import { BibliographyPicker } from './BibliographyPicker';
+import { BannerSearch } from './BannerSearch';
 import { BannerPreview } from './EditorialBanner';
 
 const sections = [
@@ -141,6 +142,7 @@ function MetadataFields({ data, change }: { data: Editorial; change: (data: Edit
 function ArtworkFields({ data, change }: { data: Editorial; change: (data: Editorial) => void }) {
   const notify = useFeedback();
   const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
   async function artwork(field: 'cover' | 'banner') {
     if (busy) return;
     setBusy(true);
@@ -167,9 +169,11 @@ function ArtworkFields({ data, change }: { data: Editorial; change: (data: Edito
     <View style={s.actions}>
       <LibraryButton label="Escolher capa" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('cover')} />
       <LibraryButton label="Escolher banner" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('banner')} />
+      <LibraryButton label="Buscar banner de mangá" icon="search" variant="secondary" disabled={busy} onPress={() => setSearching(!searching)} />
       {data.cover && <LibraryButton label="Limpar capa" variant="quiet" onPress={() => change({ ...data, cover: '' })} />}
       {data.banner && <LibraryButton label="Limpar banner" variant="quiet" onPress={() => change({ ...data, banner: '', bannerFrame: undefined })} />}
     </View>
+    {searching && <BannerSearch title={data.series || data.title || ''} onPick={(banner) => { setSearching(false); change({ ...data, banner, bannerFrame: undefined }); }} />}
   </>;
 }
 

@@ -10,6 +10,8 @@ interface BarsProps {
   subtitle?: string;
   onBack: () => void;
   isFullscreen: boolean;
+  /** Há um painel à direita: os botões da janela ficam sobre ele, e não sobre esta barra. */
+  docked?: boolean;
   onToggleFullscreen: () => void;
   tools: ReactNode;
   footer: ReactNode;
@@ -25,6 +27,7 @@ export function ReaderBars({
   subtitle,
   onBack,
   isFullscreen,
+  docked,
   onToggleFullscreen,
   tools,
   footer,
@@ -45,7 +48,7 @@ export function ReaderBars({
         <div
           style={{ WebkitAppRegion: hidden ? "no-drag" : "drag" } as React.CSSProperties}
           className={`flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pl-2 ${
-            isFullscreen ? "pr-2" : "pr-2 in-data-desktop:pr-[148px]"
+            isFullscreen || docked ? "pr-2" : "pr-2 in-data-desktop:pr-[148px]"
           }`}
         >
           <div className="no-drag flex min-w-0 flex-1 basis-40 items-center gap-2">

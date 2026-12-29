@@ -8,6 +8,7 @@ export function readPath(
   entry: Pick<ShelfEntry, "key">,
   context?: ReadingContext,
   edge?: "start" | "end",
+  place?: { section: number; word: number },
 ): string {
   const query = new URLSearchParams();
   if (context) {
@@ -15,6 +16,8 @@ export function readPath(
     query.set("id", context.id);
   }
   if (edge) query.set("edge", edge);
+  // Abre em uma passagem anotada, sem esquecer onde a leitura estava.
+  if (place) query.set("at", `${place.section}.${place.word}`);
   const search = query.toString();
   return `/read/${encodeURIComponent(entry.key)}${search ? `?${search}` : ""}`;
 }

@@ -9,6 +9,7 @@ import {
   FolderOpen,
   FolderPlus,
   HardDriveDownload,
+  Image as ImageIcon,
   Info,
   Layers,
   Pencil,
@@ -19,10 +20,12 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { newLibraryId, removeCollection, saveCollection, type Collection } from "@shared/organization";
+import { moveNotebook } from "@shared/notebook";
 import { recordReading } from "@shared/readingHistory";
 import { suggestSeries, type SeriesSuggestion } from "@shared/seriesSuggestions";
 
 import type { LocalBook } from "../../shared/desktop";
+import { BannerEditor } from "../components/shelf/BannerEditor";
 import { BatchEditor } from "../components/shelf/BatchEditor";
 import { CollectionEditor } from "../components/shelf/CollectionEditor";
 import { SuggestionReview } from "../components/shelf/SuggestionReview";
@@ -65,6 +68,7 @@ interface Confirmation {
 
 type Open =
   | { kind: "work"; entry: ShelfEntry }
+  | { kind: "banner"; entry: ShelfEntry }
   | { kind: "batch"; entries: ShelfEntry[] }
   | { kind: "collection"; collection: Collection; isNew: boolean }
   | { kind: "suggestions"; suggestions: SeriesSuggestion[]; added: ShelfEntry[] }
@@ -140,6 +144,7 @@ export function ShelfActionsProvider({ children }: { children: ReactNode }) {
       const cloudKey = entry.cloud && `cloud:${entry.cloud.id}`;
       if (cloudKey) {
         await recordReading(progressKeyOf({ cloud: entry.cloud }), entry.checkpoint);
+        await moveNotebook(account, entry.key, cloudKey);
         await organize((data) => {
           if (data.edits[entry.key]) data.edits[cloudKey] = data.edits[entry.key];
           for (const group of data.groups) {
@@ -217,6 +222,11 @@ export function ShelfActionsProvider({ children }: { children: ReactNode }) {
       items.push(
         { label: "Ver detalhes", icon: Info, onSelect: () => navigate(workPath(entry.key)) },
         { label: "Editar obra", icon: Pencil, separated: true, onSelect: () => setOpen({ kind: "work", entry }) },
+        {
+          label: entry.editorial.banner ? "Trocar ou remover banner" : "Escolher banner",
+          icon: ImageIcon,
+          onSelect: () => setOpen({ kind: "banner", entry }),
+        },
         {
           label: inVolume ? "Adicionar a outro volume" : "Adicionar a um volume",
           icon: Layers,
@@ -404,6 +414,7 @@ export function ShelfActionsProvider({ children }: { children: ReactNode }) {
       createCollection,
       editCollection: (collection) => setOpen({ kind: "collection", collection, isNew: false }),
       editWork: (entry) => setOpen({ kind: "work", entry }),
+      editBanner: (entry) => setOpen({ kind: "banner", entry }),
       editMany: (items) => setOpen({ kind: "batch", entries: items }),
       addToVolume: (items) =>
         shelf.volumeCollections.length ? setOpen({ kind: "volumes", entries: items }) : createCollection("volume", items),
@@ -419,6 +430,7 @@ export function ShelfActionsProvider({ children }: { children: ReactNode }) {
       {children}
       {menu && <Menu {...menu} onClose={closeMenu} />}
       {open?.kind === "work" && <WorkEditor entry={open.entry} onClose={close} />}
+      {open?.kind === "banner" && <BannerEditor entry={open.entry} onClose={close} />}
       {open?.kind === "batch" && <BatchEditor entries={open.entries} onClose={close} />}
       {open?.kind === "collection" && (
         <CollectionEditor

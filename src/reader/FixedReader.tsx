@@ -23,6 +23,8 @@ import {
 import type { ProgressFacts } from "@shared/progressViews";
 import { tapAction } from "@shared/tapZones";
 
+import { capturePages } from "../notebook/captures";
+import { useReadingNotes } from "../notebook/useReadingNotes";
 import { usePinchZoom } from "../hooks/usePinchZoom";
 import { isDesktopApp } from "../services/localBooksService";
 import { IconButton, Segmented, Switch } from "../ui/controls";
@@ -67,6 +69,9 @@ interface FixedReaderProps {
   source: PageSource;
   /** Identidade da obra, para guardar as correções dos balões. */
   work: string;
+  format: string;
+  /** Posição salva, quando a obra abriu em uma passagem pedida. */
+  savedPage?: number;
   initialPage: number;
   title: string;
   subtitle?: string;
@@ -90,6 +95,8 @@ interface FixedReaderProps {
 export function FixedReader({
   source,
   work,
+  format,
+  savedPage,
   initialPage,
   title,
   subtitle,
@@ -114,7 +121,7 @@ export function FixedReader({
   const [panel, setPanel] = useState<"display" | "balloons" | "pages" | "help" | null>(null);
   const [pageInput, setPageInput] = useState<string>();
   /** Página de onde um salto saiu, para voltar a ela. */
-  const [origin, setOrigin] = useState<number>();
+  const [origin, setOrigin] = useState(savedPage);
   const [autoScroll, setAutoScroll] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -462,11 +469,40 @@ export function FixedReader({
     return () => element.removeEventListener("wheel", onWheel);
   }, [changeZoom, guided, move, scrolling]);
 
+  // O texto do PDF só recebe seleção fora dos modos guiados, em que todo clique avança.
+  const [texts, setTexts] = useState(0);
+  const onText = useCallback(() => setTexts((count) => count + 1), []);
+  const selectable = guided ? undefined : onText;
+  const notes = useReadingNotes({
+    work,
+    format,
+    root: frame,
+    attribute: "data-text-page",
+    spaced: true,
+    revision: texts,
+    section: page,
+    where: (section) => `Página ${section + 1}`,
+    onOpen: ({ section }) => jump(section),
+    mapSources: () => {
+      const pages = scrolling ? [page] : manga ? [...sheet].reverse() : sheet;
+      const single = (index: number) => ({ label: `Salvar a página ${index + 1}`, from: `Página ${index + 1}`, load: () => capturePages(source, [index]) });
+      return {
+        captures: [
+          ...pages.map(single),
+          ...(pages.length > 1 ? [{ label: "Salvar as duas juntas", from: `Páginas ${sheet[0] + 1} e ${sheet[1] + 1}`, load: () => capturePages(source, pages) }] : []),
+        ],
+      };
+    },
+  });
+  /** O ponteiro está sobre uma linha de texto do PDF: arrastar seleciona em vez de mover a página. */
+  const overText = (event: React.MouseEvent) => event.target instanceof Element && event.target.closest(".pdf-text span") !== null;
+
   // Arrastar move a página ampliada; em telas de toque, deslizar troca de página.
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean }>(undefined);
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     pinch.handlePointerDown(event);
-    if (event.button !== 0) return;
+    drag.current = undefined;
+    if (event.button !== 0 || (event.pointerType === "mouse" && overText(event))) return;
     const element = event.currentTarget;
     drag.current = {
       x: event.clientX,
@@ -499,6 +535,7 @@ export function FixedReader({
       }
       return;
     }
+    if (!guided && notes.tap(event.clientX, event.clientY)) return;
     const bounds = element.getBoundingClientRect();
     const position = (event.clientX - bounds.left) / element.clientWidth;
     if (zones.shown) zones.hide();
@@ -538,7 +575,7 @@ export function FixedReader({
   return (
     <div
       ref={frame}
-      style={{ background: backdrops[backdrop] }}
+      style={{ background: backdrops[backdrop], right: notes.dock }}
       className={`absolute inset-0 overflow-hidden ${chrome.cursorHidden ? "cursor-none" : ""}`}
     >
       {scrolling ? (
@@ -552,7 +589,10 @@ export function FixedReader({
             setPage(next);
             setAtEnd(end);
           }}
-          onTap={chrome.toggle}
+          onText={selectable}
+          onTap={(event) => {
+            if (!notes.tap(event.clientX, event.clientY)) chrome.toggle();
+          }}
           end={endOfScroll}
         />
       ) : (
@@ -565,7 +605,7 @@ export function FixedReader({
           onClick={onClick}
           onDoubleClick={(event) => {
             // Toques rápidos percorrem os balões.
-            if (guided) return;
+            if (guided || overText(event)) return;
             const { left, top, width } = event.currentTarget.getBoundingClientRect();
             const position = (event.clientX - left) / width;
             if (position < 0.3 || position > 0.7) return;
@@ -587,7 +627,7 @@ export function FixedReader({
               className={`relative flex ${manga ? "flex-row-reverse" : ""} ${turn === "none" || turn === "flip" ? "" : `turn-${turn}`}`}
             >
               {sheet.map((index, position) => (
-                <PageView key={index} source={source} index={index} size={measured[position]} crop={cropping ? cropOf(index) : undefined} />
+                <PageView key={index} source={source} index={index} size={measured[position]} crop={cropping ? cropOf(index) : undefined} onText={selectable} />
               ))}
               {settings.spine && sheet.length === 2 && (
                 <span
@@ -643,6 +683,7 @@ export function FixedReader({
 
       <ReaderBars
         chrome={chrome}
+        docked={notes.dock > 0}
         title={title}
         subtitle={subtitle}
         onBack={onBack}
@@ -688,6 +729,7 @@ export function FixedReader({
               {Math.round(zoom * 100)}%
             </button>
             <IconButton label="Ampliar" hint="+" icon={ZoomIn} disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom(1.2)} />
+            {notes.buttons}
             <IconButton label="Ver todas as páginas" hint="P" icon={Grid2x2} onClick={() => setPanel("pages")} />
             <IconButton
               label="Exibição"
@@ -733,6 +775,7 @@ export function FixedReader({
         }
       />
 
+      {notes.layer}
       {panel === "display" && (
         <ReaderPanel label="Opções de exibição" chrome={chrome} onClose={closePanel}>
           {scrolling ? (

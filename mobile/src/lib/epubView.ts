@@ -1,4 +1,5 @@
 import { dark, light, type LibraryColors } from '../config/colors';
+import { notesReader } from './notesReader';
 import { normalizeLook, textFamilies, textLeadings } from './readerLook';
 import { normalizeRsvp, rsvpFonts, rsvpSpeed } from './rsvpSettings';
 
@@ -28,6 +29,12 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
     #librio-content a{color:var(--reader-accent);text-decoration:underline;text-underline-offset:.16em;text-decoration-thickness:1px}
     #librio-content blockquote{font-style:italic;color:var(--reader-secondary);margin:1.5em 1.4em}
     #librio-content svg,#librio-content table,#librio-content pre{max-width:100%;overflow:auto}
+    ::highlight(librio-gold){background-color:rgb(250 204 21/.42)}
+    ::highlight(librio-rose){background-color:rgb(255 99 132/.38)}
+    ::highlight(librio-blue){background-color:rgb(56 152 255/.36)}
+    ::highlight(librio-green){background-color:rgb(34 197 120/.36)}
+    ::highlight(librio-sentence){text-decoration:underline 2px #c99700}
+    ::highlight(librio-character){text-decoration:underline 2px dotted #a685ff}
     .chapter{padding-bottom:36px}
     .page-break{height:1px;margin:40px 0;background:var(--reader-border)}
     #librio-rsvp[hidden]{display:none}
@@ -69,6 +76,7 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
       </div>
     </div>
     <main id="librio-content">${content}</main>
+    <script nonce="${nonce}">${notesReader}</script>
     <script nonce="${nonce}">
     (()=>{
       const content=document.getElementById('librio-content');
@@ -248,6 +256,16 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
         rememberViewport();
         report();
       };
+      // Uma passagem anotada fica um pouco abaixo do topo, fora da barra de controles.
+      window.LibrioJumpToPlace=(section,local)=>{
+        const chapter=content.querySelectorAll('.chapter')[section];
+        const first=chapter?words.findIndex(({node})=>chapter.contains(node)):-1;
+        if(first<0) return;
+        currentWord=clamp(first+local,0,words.length-1);
+        restore();
+        window.scrollBy(0,-Math.round(innerHeight*.22));
+        report();
+      };
       window.LibrioTextSize=(scale)=>{
         document.documentElement.style.setProperty('--reading-size',18*scale+'px');
         reflow();
@@ -327,9 +345,11 @@ export function epubView(content: string, fontScale: number, initialProgress: nu
         if(dy>0&&start.top&&scrollY<=2)post('boundary',{direction:-1});
       },{passive:true});
       window.addEventListener('wheel',()=>{ touched=panel.hidden; },{passive:true});
+      window.LibrioNotes=window.LibrioNotes(content,post);
       content.addEventListener('click',(event)=>{
         if(event.target.closest('a')) return;
-        if(!window.getSelection()?.toString()) post('tap');
+        if(window.getSelection()?.toString()||window.LibrioNotes.tap(event.clientX,event.clientY)) return;
+        post('tap');
       });
     })();
     </script></body></html>`;

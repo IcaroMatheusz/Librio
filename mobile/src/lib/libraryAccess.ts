@@ -7,6 +7,8 @@ import { getShelfUserId } from './supabase';
 export type ReaderTarget = {
   id: string; localKey?: string; uri?: string; volume?: string; offline?: string;
   remote?: string; context?: string; contextId?: string;
+  /** Trecho das anotações a mostrar ao abrir. */
+  mark?: string;
 };
 
 function matchesLegacyUri(stored: string | undefined, requested: string) {

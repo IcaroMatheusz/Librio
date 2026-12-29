@@ -9,10 +9,12 @@ import { pageAtFraction, pageFraction } from '../lib/pageNavigation';
 
 const inset = 8;
 
-export function ReadingProgress({ page, total, screen, requested, reversed = false, load, marks, onSelect }: {
+export function ReadingProgress({ page, total, screen, requested, reversed = false, load, marks, onScrub, onSelect }: {
   page: number; total: number; screen?: boolean; requested?: number | null; reversed?: boolean; load?: LoadPage;
   /** Chapter starts, as fractions of the bar, drawn as small marks. */
-  marks?: readonly number[]; onSelect: (page: number) => void;
+  marks?: readonly number[];
+  /** A finger is resting on the bar, or left it. */
+  onScrub?: (active: boolean) => void; onSelect: (page: number) => void;
 }) {
   const { colors } = useLibraryTheme();
   const [preview, setPreview] = useState<number | null>(null);
@@ -20,6 +22,9 @@ export function ReadingProgress({ page, total, screen, requested, reversed = fal
   const initialPosition = pageFraction(requested ?? page, total);
   const position = useSharedValue(initialPosition);
   const startingPosition = useSharedValue(initialPosition);
+  /** Where the finger is. The bar itself only follows it once the drag begins. */
+  const pointer = useSharedValue(initialPosition);
+  const touching = useSharedValue(false);
   const dragging = useSharedValue(false);
   const lastPreview = useSharedValue(0);
   const disabled = total <= 1;
@@ -29,17 +34,33 @@ export function ReadingProgress({ page, total, screen, requested, reversed = fal
     if (!dragging.value) position.set(pageFraction(requested ?? page, total));
   }, [dragging, page, position, requested, total]);
 
-  function move(x: number) {
+  function ratioAt(x: number) {
     'worklet';
     const along = Math.max(0, Math.min(1, (x - inset) / Math.max(1, width.value)));
-    const ratio = reversed ? 1 - along : along;
-    position.set(ratio);
+    return reversed ? 1 - along : along;
+  }
+
+  function follow(ratio: number) {
+    'worklet';
+    pointer.set(ratio);
     const next = 1 + Math.round(ratio * (total - 1));
-    if (dragging.value && next !== lastPreview.value) {
+    if (touching.value && next !== lastPreview.value) {
       lastPreview.set(next);
       scheduleOnRN(setPreview, next);
     }
     return next;
+  }
+
+  function move(x: number) {
+    'worklet';
+    const ratio = ratioAt(x);
+    position.set(ratio);
+    return follow(ratio);
+  }
+
+  function hold(active: boolean) {
+    if (!active) setPreview(null);
+    onScrub?.(active);
   }
 
   function select(next: number) {
@@ -51,9 +72,20 @@ export function ReadingProgress({ page, total, screen, requested, reversed = fal
     enabled: !disabled,
     activeOffsetX: [-4, 4],
     failOffsetY: [-12, 12],
+    // The preview shows as soon as the finger lands, before anything moves.
+    onBegin: ({ x }) => {
+      lastPreview.set(0);
+      touching.set(true);
+      scheduleOnRN(hold, true);
+      follow(ratioAt(x));
+    },
+    onFinalize: () => {
+      if (!touching.value) return;
+      touching.set(false);
+      scheduleOnRN(hold, false);
+    },
     onActivate: ({ x }) => {
       startingPosition.set(position.value);
-      lastPreview.set(0);
       dragging.set(true);
       move(x);
     },
@@ -73,6 +105,8 @@ export function ReadingProgress({ page, total, screen, requested, reversed = fal
   });
   const tap = useTapGesture({
     enabled: !disabled,
+    // Holding to look at the page and letting go still opens it.
+    maxDuration: 60_000,
     onDeactivate: ({ canceled, x }) => {
       if (!canceled) {
         const next = move(x);
@@ -86,7 +120,7 @@ export function ReadingProgress({ page, total, screen, requested, reversed = fal
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: (reversed ? 1 - position.value : position.value) * width.value }] }));
   const bubbleWidth = load ? 104 : 76;
   const bubble = useAnimatedStyle(() => {
-    const center = inset + (reversed ? 1 - position.value : position.value) * width.value;
+    const center = inset + (reversed ? 1 - pointer.value : pointer.value) * width.value;
     return { transform: [{ translateX: Math.max(0, Math.min(width.value + inset * 2 - bubbleWidth, center - bubbleWidth / 2)) }] };
   });
 

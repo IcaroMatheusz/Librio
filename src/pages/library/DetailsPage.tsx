@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpen, ExternalLink, LayoutGrid, Layers, List, MoreHorizontal, Pencil } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, Image as ImageIcon, LayoutGrid, Layers, List, MoreHorizontal, Pencil } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { aggregateProgress, type Collection, type Editorial, type ReadingContext } from "@shared/organization";
 import { catalogReference } from "@shared/publicBibliography";
@@ -7,6 +7,8 @@ import { catalogReference } from "@shared/publicBibliography";
 import { Cover } from "../../components/Cover";
 import { BannerImage } from "../../components/shelf/Banner";
 import { ShelfTile } from "../../components/shelf/ShelfTile";
+import { NotebookPanel } from "../../notebook/NotebookPanel";
+import { useNotebook } from "../../notebook/useNotebook";
 import { useShelfActions } from "../../shelf/actionsContext";
 import { canRead, collectionPath, defaultContext, nextEdition, readPath } from "../../shelf/reading";
 import { useShelf } from "../../shelf/shelfContext";
@@ -50,6 +52,7 @@ function Hero({
   progress,
   onMenu,
   onEdit,
+  onBanner,
 }: {
   editorial: Editorial;
   title: string;
@@ -61,6 +64,7 @@ function Hero({
   progress?: number;
   onMenu: (element: Element) => void;
   onEdit: () => void;
+  onBanner?: () => void;
 }) {
   const navigate = useNavigate();
   const reference = catalogReference(editorial.reference);
@@ -111,6 +115,11 @@ function Hero({
               <Button icon={Pencil} onClick={onEdit} className="min-h-10! border-white/35! text-white! hover:bg-white/10!">
                 Editar
               </Button>
+              {onBanner && (
+                <Button icon={ImageIcon} onClick={onBanner} className="min-h-10! border-white/35! text-white! hover:bg-white/10!">
+                  Banner
+                </Button>
+              )}
               {reference && (
                 <a
                   href={reference}
@@ -159,6 +168,8 @@ function Description({ text }: { text?: string }) {
 function WorkDetails({ entry }: { entry: ShelfEntry }) {
   const shelf = useShelf();
   const actions = useShelfActions();
+  const navigate = useNavigate();
+  const access = useNotebook(entry.key);
   const { editorial, checkpoint, device, cloud } = entry;
   const collections = [...shelf.series, ...shelf.volumeCollections].filter(({ members }) =>
     members.some(({ work }) => shelf.lookup.get(work)?.key === entry.key),
@@ -194,11 +205,23 @@ function WorkDetails({ entry }: { entry: ShelfEntry }) {
         context={defaultContext(shelf, entry)}
         progress={checkpoint.percent}
         onEdit={() => actions.editWork(entry)}
+        onBanner={() => actions.editBanner(entry)}
         onMenu={(element) => actions.openWorkMenu(entry, anchorBelow(element))}
       />
       <div className="mx-auto grid max-w-[1480px] gap-x-14 gap-y-9 px-4 pt-8 pb-16 sm:px-7 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-9">
           <Description text={editorial.description} />
+          <section aria-labelledby="notes-title">
+            <h2 id="notes-title" className="mb-3 text-lg font-bold">
+              Anotações
+            </h2>
+            <NotebookPanel
+              maps
+              access={access}
+              format={entry.format}
+              onOpen={canRead(entry) ? ({ place }) => navigate(readPath(entry, defaultContext(shelf, entry), undefined, place)) : undefined}
+            />
+          </section>
           <section aria-labelledby="collections-title">
             <h2 id="collections-title" className="text-lg font-bold">
               Séries e volumes

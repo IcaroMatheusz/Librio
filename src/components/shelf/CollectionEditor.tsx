@@ -1,6 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowDownAZ, ArrowUp, BookSearch, GripVertical, Plus, Trash2, X } from "lucide-react";
-import { bannerFrame } from "@shared/bannerFraming";
 import { compareChapterTitles } from "@shared/chapterNavigation";
 import { filterLibrary, defaultLibraryFilters } from "@shared/libraryEntries";
 import { saveCollection, type Collection, type Editorial, type Member } from "@shared/organization";
@@ -11,7 +10,7 @@ import { useShelf } from "../../shelf/shelfContext";
 import { Button, Dialog, Field, IconButton, Segmented, TextArea } from "../../ui/controls";
 import { errorText, useToast } from "../../ui/toastContext";
 import { Cover } from "../Cover";
-import { BannerImage } from "./Banner";
+import { BannerField } from "./BannerField";
 import { BibliographyPicker } from "./BibliographyPicker";
 import { ImagePicker } from "./ImagePicker";
 
@@ -76,15 +75,11 @@ export function CollectionEditor({ collection, isNew, onClose }: { collection: C
     );
   }
 
-  async function pickArt(field: "cover" | "banner", file: File) {
+  async function pickCover(file: File) {
     setError(undefined);
     try {
-      const reference = await saveArt(file, field === "cover" ? 900 : 2200);
-      setDraft((current) => ({
-        ...current,
-        [field]: reference,
-        ...(field === "banner" ? { bannerFrame: bannerFrame() } : {}),
-      }));
+      const cover = await saveArt(file, 900);
+      setDraft((current) => ({ ...current, cover }));
     } catch (failure) {
       setError(errorText(failure));
     }
@@ -125,10 +120,6 @@ export function CollectionEditor({ collection, isNew, onClose }: { collection: C
       </Dialog>
     );
   }
-
-  const frame = bannerFrame(draft.bannerFrame);
-  const setFrame = (change: Partial<typeof frame>) =>
-    setDraft((current) => ({ ...current, bannerFrame: bannerFrame({ ...frame, ...change }) }));
 
   return (
     <Dialog
@@ -287,7 +278,7 @@ export function CollectionEditor({ collection, isNew, onClose }: { collection: C
             <div className="flex items-end gap-4">
               <Cover title={draft.title} source={draft.cover || shelf.lookup.get(draft.members[0]?.work)?.cover} className="w-28" />
               <div className="flex flex-col items-start gap-2">
-                <ImagePicker label="Escolher capa" onPick={(file) => void pickArt("cover", file)} />
+                <ImagePicker label="Escolher capa" onPick={(file) => void pickCover(file)} />
                 {draft.cover && (
                   <Button variant="quiet" icon={Trash2} onClick={() => setDraft((current) => ({ ...current, cover: undefined }))}>
                     Usar a capa da primeira obra
@@ -297,49 +288,11 @@ export function CollectionEditor({ collection, isNew, onClose }: { collection: C
             </div>
             <div>
               <h3 className="mb-2 text-sm font-bold">Banner</h3>
-              <div className="aspect-[7/2] overflow-hidden rounded-xl bg-canvas">
-                {draft.banner ? (
-                  <BannerImage source={draft.banner} frame={frame} />
-                ) : (
-                  <p className="flex size-full items-center justify-center text-sm text-mute">Sem banner</p>
-                )}
-              </div>
-              {draft.banner && (
-                <div className="mt-3 grid gap-x-5 gap-y-2 sm:grid-cols-3">
-                  {(
-                    [
-                      ["x", "Horizontal", 0, 1],
-                      ["y", "Vertical", 0, 1],
-                      ["zoom", "Zoom", 1, 2.6],
-                    ] as const
-                  ).map(([name, label, min, max]) => (
-                    <label key={name} className="text-[13px] font-semibold text-soft">
-                      {label}
-                      <input
-                        type="range"
-                        min={min}
-                        max={max}
-                        step={0.01}
-                        value={frame[name]}
-                        onChange={(event) => setFrame({ [name]: Number(event.target.value) })}
-                        className="mt-1 w-full accent-accent"
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
-              <div className="mt-3 flex gap-2">
-                <ImagePicker label="Escolher banner" onPick={(file) => void pickArt("banner", file)} />
-                {draft.banner && (
-                  <Button
-                    variant="quiet"
-                    icon={Trash2}
-                    onClick={() => setDraft((current) => ({ ...current, banner: undefined, bannerFrame: undefined }))}
-                  >
-                    Remover
-                  </Button>
-                )}
-              </div>
+              <BannerField
+                value={{ banner: draft.banner, bannerFrame: draft.bannerFrame }}
+                title={draft.title}
+                onChange={({ banner, bannerFrame }) => setDraft((current) => ({ ...current, banner, bannerFrame }))}
+              />
             </div>
           </div>
         )}
