@@ -15,6 +15,9 @@ import type { LocalBook } from '../lib/types';
 import { BannerSearch } from './BannerSearch';
 import { BookArtPicker } from './BookArtPicker';
 import { BannerPreview } from './EditorialBanner';
+import { LogoCutter } from './LogoCutter';
+import { TitleLogo } from './TitleLogo';
+import { logoFits, logoMinimum } from '../lib/logo';
 
 const sections = [
   { value: 'info', label: 'Informações' }, { value: 'art', label: 'Aparência' }, { value: 'works', label: 'Obras' },
@@ -145,9 +148,11 @@ function MetadataFields({ data, change }: { data: Editorial; change: (data: Edit
 function ArtworkFields({ data, local, change }: { data: Editorial; local?: LocalBook; change: (data: Editorial) => void }) {
   const notify = useFeedback();
   const [busy, setBusy] = useState(false);
+  const [cutting, setCutting] = useState(false);
+  const canCut = !!local && !local.copyRemoved || !!data.cover?.startsWith('file:');
   const [panel, setPanel] = useState<'art' | 'manga'>();
   const pickBanner = (banner: string) => { setPanel(undefined); change({ ...data, banner, bannerFrame: undefined }); };
-  async function artwork(field: 'cover' | 'banner') {
+  async function artwork(field: 'cover' | 'banner' | 'logo') {
     if (busy) return;
     setBusy(true);
     try {
@@ -158,11 +163,15 @@ function ArtworkFields({ data, local, change }: { data: Editorial; local?: Local
       if (!extension || !/^(png|jpe?g|webp|gif|avif)$/.test(extension) || (asset.size ?? 0) > 12 * 1024 * 1024) {
         throw new Error('Selecione uma imagem compatível de até 12 MB.');
       }
+      if (field === 'logo') {
+        const size = await Image.getSize(asset.uri);
+        if (!logoFits(size)) throw new Error(`Esta logo tem ${size.width} × ${size.height} px. Escolha uma com pelo menos ${logoMinimum.width} × ${logoMinimum.height} px.`);
+      }
       const folder = new Directory(Paths.document, 'librio-editorial-art');
       folder.create({ intermediates: true, idempotent: true });
       const target = new File(folder, newLibraryId() + '.' + extension);
       await new File(asset.uri).copy(target);
-      change(field === 'banner' ? { ...data, banner: target.uri, bannerFrame: undefined } : { ...data, cover: target.uri });
+      change(field === 'banner' ? { ...data, banner: target.uri, bannerFrame: undefined } : { ...data, [field]: target.uri });
     } catch (error) {
       notify('Imagem indisponível', error instanceof Error ? error.message : 'Tente selecionar outra imagem.');
     } finally { setBusy(false); }
@@ -180,6 +189,17 @@ function ArtworkFields({ data, local, change }: { data: Editorial; local?: Local
     </View>
     {panel === 'art' && local && <BookArtPicker book={local} onPick={pickBanner} />}
     {panel === 'manga' && <BannerSearch title={data.series || data.title || ''} onPick={pickBanner} />}
+    <View style={s.logo}>
+      <TitleLogo uri={data.logo || undefined} title={data.title ?? ''} maxHeight={88}>
+        <Text style={[libraryType.body, { color: libraryInk.softOnHero }]}>Sem logo. O título aparece escrito.</Text>
+      </TitleLogo>
+    </View>
+    <View style={s.actions}>
+      <LibraryButton label={data.logo ? 'Trocar logo' : 'Escolher logo'} icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('logo')} />
+      {canCut && <LibraryButton label="Recortar logo da capa" icon="crop" variant="secondary" disabled={busy} onPress={() => setCutting(true)} />}
+      {data.logo && <LibraryButton label="Limpar logo" variant="quiet" onPress={() => change({ ...data, logo: '' })} />}
+    </View>
+    {cutting && <LogoCutter book={local} cover={data.cover} onClose={() => setCutting(false)} onCut={(logo) => { setCutting(false); change({ ...data, logo }); }} />}
   </>;
 }
 
@@ -281,6 +301,7 @@ export function EditorialImage({ uri, banner = false, size = 'row' }: {
 }
 
 const s = StyleSheet.create({
+  logo: { minHeight: 112, justifyContent: 'center', padding: 16, borderRadius: 14, backgroundColor: libraryInk.hero, backgroundImage: libraryGradients.hero },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   section: { gap: 7 },
   member: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, minHeight: 46, alignItems: 'center' },

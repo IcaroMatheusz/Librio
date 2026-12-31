@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { Module } = require('node:module');
 const { test } = require('node:test');
@@ -16,6 +17,7 @@ function loadSource(file) {
 
 const { bannerBand, bannerPages, openingPages, spread } = loadSource('mobile/src/lib/bannerArt.ts');
 const { cutBackground } = loadSource('src/shelf/logoCut.ts');
+const { logoBox, logoFits } = loadSource('mobile/src/lib/logo.ts');
 const pages = (count, width, height = Math.round(width * 1.5)) => Array.from({ length: count }, () => ({ width, height }));
 
 function picture(width, height, color) {
@@ -69,4 +71,15 @@ test('o recorte da logo apaga o fundo, preserva o miolo e apara as sobras', () =
   assert.equal(cut.data[(20 * 60 + 30) * 4 + 3], 255);
   assert.deepEqual(cutBackground(logo(), 0), { x: 0, y: 0, width: 60, height: 40 });
   assert.equal(cutBackground(picture(10, 10, () => [9, 9, 9]), 20), undefined);
+});
+
+test('a logo cabe no lugar do título sem esticar', () => {
+  assert.deepEqual(logoBox(4, 200, 96), { width: 200, height: 50 });
+  assert.deepEqual(logoBox(1, 200, 96), { width: 96, height: 96 });
+  assert.equal(logoFits({ width: 240, height: 40 }), true);
+  assert.equal(logoFits({ width: 239, height: 400 }), false);
+});
+
+test('a página de recorte do celular está em dia com o código', () => {
+  execFileSync(process.execPath, [path.join(__dirname, 'build-logo-cutter.mjs'), '--check']);
 });

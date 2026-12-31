@@ -9,6 +9,7 @@ import { MainMenu } from '../src/components/MainMenu';
 import { ShelfAccess } from '../src/components/ShelfAccess';
 import { CollectionForm, EditorialImage, WorkEditor, type CollectionSection } from '../src/components/EditorialForms';
 import { EditorialBanner } from '../src/components/EditorialBanner';
+import { TitleLogo } from '../src/components/TitleLogo';
 import { VolumeDirectory } from '../src/components/VolumeDirectory';
 import { LibraryButton, LibraryIconButton, LibraryProgress, libraryInk, libraryType, useLibraryTheme, type LibraryIcon } from '../src/design/libraryTheme';
 import { Lucide } from '@react-native-vector-icons/lucide';
@@ -191,7 +192,9 @@ function Details() {
       <EditorialBanner uri={editorial.banner || heroCover} frame={editorial.banner ? editorial.bannerFrame : undefined} blur={!editorial.banner} wide={isTablet}>
         <EditorialImage uri={heroCover} size={isTablet ? 'hero-wide' : 'hero'} />
         <View style={s.fill}>
-          <Text accessibilityRole="header" style={[libraryType.title, s.heroTitle, isTablet && s.heroTitleWide]}>{editorial.title}</Text>
+          <TitleLogo uri={editorial.logo || undefined} title={editorial.title ?? ''} maxHeight={isTablet ? 140 : 96}>
+            <Text accessibilityRole="header" style={[libraryType.title, s.heroTitle, isTablet && s.heroTitleWide]}>{editorial.title}</Text>
+          </TitleLogo>
           {!!editorial.author && <Text style={[libraryType.body, { color: libraryInk.white }]}>{editorial.author}</Text>}
           <Text style={[libraryType.caption, { color: libraryInk.softOnHero }]}>{group
             ? group.kind === 'series' ? `Série com ${members.length} edições no acervo` : `Volume com ${members.length} capítulos`

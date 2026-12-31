@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { openingPages, spread } from './bannerArt';
 import { getLocalFile } from './local';
+import { generateLocalCover } from './localCovers';
 import { nativeMedia } from './nativeMedia';
 import { newLibraryId } from './organization';
 import { extractEpubImages, extractNativeComic, indexComicZip } from './reader';
@@ -68,6 +69,28 @@ export async function readBookArt(book: LocalBook, folder: Directory, signal: Ab
 }
 
 const doublesFirst = (art: (BookArt & { wide: boolean })[]) => art.sort((left, right) => Number(right.wide) - Number(left.wide));
+
+/** The cover to cut the logo from, as sharp as the work allows. */
+export async function readCoverArt(book: LocalBook | undefined, cover: string | undefined, folder: Directory, signal: AbortSignal) {
+  const file = book && !book.copyRemoved ? getLocalFile(book) : undefined;
+  if (book?.format === 'pdf' && file && nativeMedia?.openPdfPages && nativeMedia.exportPdfPage) {
+    const id = `art-${newLibraryId()}`;
+    await nativeMedia.openPdfPages(id, file.uri);
+    try {
+      const target = new File(folder, 'cover.jpg');
+      await nativeMedia.exportPdfPage(id, 1, target.uri);
+      return target.uri;
+    } finally {
+      nativeMedia.closePdfPages?.(id);
+    }
+  }
+  const found = (book && file ? await generateLocalCover(book, signal) : undefined) ?? (cover?.startsWith('file:') ? cover : undefined);
+  if (!found) throw new Error('A capa desta obra não está no aparelho. Escolha uma imagem sua.');
+  // A plain name in the same folder as the page: names of works carry signs that break addresses.
+  const copy = new File(folder, 'cover-copy');
+  await new File(found).copy(copy);
+  return copy.uri;
+}
 
 /** Keeps the chosen picture with the other images picked for the library. */
 export async function keepBookArt(uri: string) {

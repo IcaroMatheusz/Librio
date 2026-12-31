@@ -11,6 +11,7 @@
     "build:rar-reader": "node scripts/build-rar-reader.mjs",
     "build:balloon-finder": "node scripts/build-balloon-finder.mjs",
     "build:notes-reader": "node scripts/build-notes-reader.mjs",
+    "build:logo-cutter": "node scripts/build-logo-cutter.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
