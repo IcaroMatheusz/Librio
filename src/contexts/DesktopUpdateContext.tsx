@@ -7,8 +7,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
+import { UpdateScene } from "../components/UpdateScene";
 import { Button, Dialog, Notice, ProgressBar } from "../ui/controls";
 import type { DesktopUpdateStatus } from "../../shared/desktop";
 
@@ -176,7 +177,7 @@ function UpdateDialog({
     : upToDate
       ? `Você já está usando a versão ${status.currentVersion}. Boas leituras!`
       : downloaded
-        ? `A versão ${status.nextVersion ?? "mais recente"} foi baixada e está pronta.`
+        ? `A versão ${status.nextVersion ?? "mais recente"} está pronta. O Librio fecha, se atualiza e abre de novo sozinho.`
         : downloading
           ? `Baixando a versão ${status.nextVersion ?? "mais recente"} em segundo plano.`
           : status.message ??
@@ -208,13 +209,11 @@ function UpdateDialog({
         )
       }
     >
-      <p className="flex items-center gap-3 text-sm leading-relaxed text-soft">
-        {checking && <LoaderCircle aria-hidden="true" size={18} className="shrink-0 animate-spin text-accent-text" />}
-        {description}
-      </p>
+      <UpdateScene status={status.status} />
+      <p className="text-sm leading-relaxed text-soft">{description}</p>
       {downloading && (
         <div className="mt-4">
-          <ProgressBar value={status.percent ?? 0} label="Progresso do download da atualização" />
+          <ProgressBar value={status.percent ?? 0} label="Progresso do download da atualização" className="update-bar h-2!" />
           <p className="mt-1.5 text-xs text-mute tabular-nums">{status.percent ?? 0}%</p>
         </div>
       )}

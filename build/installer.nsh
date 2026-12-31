@@ -1,7 +1,8 @@
 ; Janela própria do instalador e do desinstalador. O electron-builder inclui este arquivo sozinho.
 ;
 ; São três telas (início, progresso e fim), cada uma com uma cena do maguinho no topo. Botões e animações saem de scripts/installer-art.mjs, uma pasta
-; por ampliação de tela. A atualização roda em silêncio e não mostra nada disto.
+; por ampliação de tela. Ao atualizar pelo app aparece só a de progresso,
+; sem cliques.
 
 !include MUI2.nsh
 !include nsDialogs.nsh
@@ -235,19 +236,28 @@ Var sceneControl
     SetCtlColors $0 "${LIBRIO_INK}" "${LIBRIO_CANVAS}"
     !insertmacro place $0 0 210 620 134
     SetDetailsPrint none
+    StrCpy $7 "${PROGRESS_TITLE}"
+    StrCpy $8 "${PROGRESS_TEXT}"
     !ifndef BUILD_UNINSTALLER
       !insertmacro showScene "magia"
+      ${if} ${isUpdated}
+        StrCpy $7 "Atualizando o Librio"
+        StrCpy $8 "A versão ${VERSION} está entrando na estante. O Librio abre sozinho em instantes."
+        SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:Atualização do Librio"
+        ; O app que pediu a atualização acabou de fechar, e a janela poderia nascer atrás de outras.
+        BringToFront
+      ${endif}
     !endif
     GetDlgItem $1 $0 1016
     ShowWindow $1 ${SW_HIDE}
     GetDlgItem $1 $0 1027
     ShowWindow $1 ${SW_HIDE}
 
-    System::Call 'user32::CreateWindowEx(i 0, t "STATIC", t "${PROGRESS_TITLE}", i 0x50000000, i 0, i 0, i 0, i 0, p r0, p 0, p 0, p 0) p .r1'
+    System::Call 'user32::CreateWindowEx(i 0, t "STATIC", t "$7", i 0x50000000, i 0, i 0, i 0, i 0, p r0, p 0, p 0, p 0) p .r1'
     !insertmacro style $1 $titleFont "${LIBRIO_INK}" "${LIBRIO_CANVAS}"
     !insertmacro place $1 24 16 572 34
     GetDlgItem $1 $0 1006
-    SendMessage $1 ${WM_SETTEXT} 0 "STR:${PROGRESS_TEXT}"
+    SendMessage $1 ${WM_SETTEXT} 0 "STR:$8"
     !insertmacro style $1 $textFont "${LIBRIO_SOFT}" "${LIBRIO_CANVAS}"
     !insertmacro place $1 24 52 572 22
 
@@ -380,6 +390,11 @@ Var sceneControl
 
   !macro customFinishPage
     Function finishPage
+      ${if} ${isUpdated}
+        HideWindow
+        Call openLibrio
+        Quit
+      ${endif}
       !insertmacro showScene "festa"
       !insertmacro createPage "Sua estante está pronta" "O Librio foi instalado e, daqui para a frente, se atualiza sozinho. Boas leituras!"
       ${NSD_CreateLink} 0 0 0 0 "Ver as novidades de cada versão"

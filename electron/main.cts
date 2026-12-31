@@ -423,8 +423,9 @@ function registerDesktopUpdateHandlers(): void {
     if (currentUpdateStatus.status !== "downloaded") {
       throw new Error("Ainda não há uma atualização pronta para instalar.");
     }
-    // Instalação silenciosa: fecha o app, troca a versão e abre o Librio de novo, sem o assistente.
-    autoUpdater.quitAndInstall(true, true);
+    // Sem o modo silencioso, para aparecer a janela de progresso de build/installer.nsh. Ela não
+    // pede cliques: fecha sozinha e abre o Librio de novo.
+    autoUpdater.quitAndInstall(false, true);
   });
 }
 
