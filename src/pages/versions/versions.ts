@@ -17,6 +17,19 @@ export interface Version {
 /** Novidades de cada versão, da mais nova para a mais antiga. Acrescente a próxima no topo antes de criar a tag. */
 export const VERSIONS: Version[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-31",
+    title: "Instalador novo e atualização sem cliques",
+    changes: {
+      both: ["O perfil ganhou um atalho para as novidades de cada versão."],
+      desktop: [
+        "O instalador tem uma janela própria, com o maguinho animado em cada tela e só um clique para instalar.",
+        "Atualizar não passa mais pelo instalador: uma janela mostra o progresso, e o Librio abre de novo sozinho.",
+        "O aviso de atualização mostra o maguinho procurando, lendo enquanto baixa e comemorando quando está pronta.",
+      ],
+    },
+  },
+  {
     version: "0.17.0",
     date: "2026-12-31",
     title: "Banner com a arte da obra e logo",
