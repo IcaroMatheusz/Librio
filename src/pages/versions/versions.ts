@@ -17,6 +17,20 @@ export interface Version {
 /** Novidades de cada versão, da mais nova para a mais antiga. Acrescente a próxima no topo antes de criar a tag. */
 export const VERSIONS: Version[] = [
   {
+    version: "0.17.0",
+    date: "2026-12-31",
+    title: "Banner com a arte da obra e logo",
+    changes: {
+      both: [
+        "Monte o banner com páginas e ilustrações da própria obra. É opcional, e dá para trocar ou remover quando quiser.",
+      ],
+      desktop: [
+        "As sugestões de banner já vêm enquadradas, e também há um fundo com as cores da capa.",
+        "Coloque a logo da obra no lugar do título: use uma imagem sua ou recorte da capa, tirando o fundo.",
+      ],
+    },
+  },
+  {
     version: "0.16.0",
     date: "2026-12-29",
     title: "Anotações, personagens e mapas",
