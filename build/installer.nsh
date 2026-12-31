@@ -30,7 +30,8 @@ Var pageDialog
 Var footerPanel
 Var sceneControl
 
-; Medida em pixels na ampliação atual.
+; Medida em pixels na ampliação atual. As telas são desenhadas em 620 x 400 e crescem 1,28 vez
+; (ZOOM em scripts/installer-art.mjs), o que dá 793 x 512 numa tela sem ampliação.
 !macro scaled OUT VALUE
   IntOp ${OUT} ${VALUE} * $artScale
   IntOp ${OUT} ${OUT} / 100
@@ -151,20 +152,24 @@ Var sceneControl
     System::Call 'user32::GetDC(p 0) p .r0'
     System::Call 'gdi32::GetDeviceCaps(p r0, i 88) i .r1'
     System::Call 'user32::ReleaseDC(p 0, p r0)'
+    System::Call 'user32::GetSystemMetrics(i 1) i .r3'
     InitPluginsDir
     StrCpy $2 $OUTDIR
     SetOutPath $PLUGINSDIR
+    ; Em telas baixas, a janela da ampliação maior não caberia.
     ${if} $1 >= 192
-      StrCpy $artScale 200
+    ${andif} $3 >= 1200
+      StrCpy $artScale 256
       !insertmacro extractArt 200
     ${elseif} $1 >= 144
-      StrCpy $artScale 150
+    ${andif} $3 >= 900
+      StrCpy $artScale 192
       !insertmacro extractArt 150
     ${elseif} $1 >= 120
-      StrCpy $artScale 125
+      StrCpy $artScale 160
       !insertmacro extractArt 125
     ${else}
-      StrCpy $artScale 100
+      StrCpy $artScale 128
       !insertmacro extractArt 100
     ${endif}
     SetOutPath $2

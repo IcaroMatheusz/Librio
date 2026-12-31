@@ -1,6 +1,7 @@
 // Desenha os botões e as animações do instalador do Windows em build/installer/, uma pasta por
 // ampliação de tela. Rode depois de mudar a marca:
 //   node scripts/installer-art.mjs
+// Leva uns minutos. Com as ampliações como argumento (100, 125, 150, 200), desenha só essas.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
@@ -10,6 +11,8 @@ const mark = readFileSync(new URL("public/favicon.svg", root), "utf8").match(/<g
 
 /** Ampliações de tela com artes próprias, em %. O NSIS não redimensiona nada disso com qualidade. */
 const SCALES = [100, 125, 150, 200];
+/** Quanto a janela cresce além das medidas do desenho. O mesmo valor está em build/installer.nsh. */
+const ZOOM = 1.28;
 
 /** Lombadas da estante: largura, altura, cor e cor das faixas. */
 const BOOKS = [
@@ -209,28 +212,35 @@ function loader(time) {
 
 /** Reduz todos os quadros às mesmas 256 cores, como o AVI de 8 bits pede. */
 function indexColors(frames) {
-  const counts = new Map();
-  for (const rgba of frames) {
-    for (let i = 0; i < rgba.length; i += 4) {
-      const color = (rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2];
-      counts.set(color, (counts.get(color) ?? 0) + 1);
+  // Tabelas com todas as cores de 24 bits: são milhões de pixels, e um Map levaria minutos.
+  const counts = new Uint32Array(1 << 24);
+  const colors = frames.map((rgba) => {
+    const packed = new Uint32Array(rgba.length / 4);
+    for (let i = 0; i < packed.length; i += 1) {
+      packed[i] = (rgba[i * 4] << 16) | (rgba[i * 4 + 1] << 8) | rgba[i * 4 + 2];
+      counts[packed[i]] += 1;
+    }
+    return packed;
+  });
+  const used = [];
+  counts.forEach((count, color) => count && used.push(color));
+  used.sort((a, b) => counts[b] - counts[a]);
+  const palette = used.slice(0, 256);
+  const nearest = new Uint8Array(1 << 24);
+  for (const color of used) {
+    let bestDistance = Infinity;
+    for (let index = 0; index < palette.length; index += 1) {
+      const red = (color >> 16) - (palette[index] >> 16);
+      const green = ((color >> 8) & 255) - ((palette[index] >> 8) & 255);
+      const blue = (color & 255) - (palette[index] & 255);
+      const distance = red * red + green * green + blue * blue;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest[color] = index;
+      }
     }
   }
-  const palette = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 256).map(([color]) => color);
-  const nearest = new Map();
-  for (const color of counts.keys()) {
-    let best = 0;
-    let bestDistance = Infinity;
-    palette.forEach((other, index) => {
-      const distance = [16, 8, 0].reduce((sum, bits) => sum + (((color >> bits) & 255) - ((other >> bits) & 255)) ** 2, 0);
-      if (distance < bestDistance) [best, bestDistance] = [index, distance];
-    });
-    nearest.set(color, best);
-  }
-  const indexed = frames.map((rgba) =>
-    Uint8Array.from({ length: rgba.length / 4 }, (_, i) =>
-      nearest.get((rgba[i * 4] << 16) | (rgba[i * 4 + 1] << 8) | rgba[i * 4 + 2])));
-  return { palette, indexed };
+  return { palette, indexed: colors.map((packed) => Uint8Array.from(packed, (color) => nearest[color])) };
 }
 
 /** Compressão RLE8 do Windows: pares de repetição e cor, com as linhas de baixo para cima. */
@@ -310,8 +320,28 @@ async function draw(page, art) {
   return { width: image.width, height: image.height, pixels: Buffer.from(image.data, "base64") };
 }
 
+/** Desenha um quadro sem texto direto num canvas, bem mais rápido que uma captura de tela. */
+async function drawFrame(page, { width, height }, scale, art) {
+  const image = await page.evaluate(async ({ source, width, height }) => {
+    const image = new Image();
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+    await image.decode();
+    const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, width, height);
+    const bytes = context.getImageData(0, 0, width, height).data;
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    return { width, height, data: btoa(text) };
+  }, {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}">${art}</svg>`,
+    width: Math.round(width * scale),
+    height: Math.round(height * scale),
+  });
+  return { width: image.width, height: image.height, pixels: Buffer.from(image.data, "base64") };
+}
+
 async function drawScale(percent) {
-  const scale = percent / 100;
+  const scale = (percent / 100) * ZOOM;
   const folder = new URL(`build/installer/${percent}/`, root);
   mkdirSync(folder, { recursive: true });
 
@@ -325,7 +355,7 @@ async function drawScale(percent) {
   for (const [name, spec, art] of [...Object.entries(SCENES).map(([name, art]) => [name, SCENE, art]), ["barra", LOADER, loader]]) {
     const page = await openPage({ width: spec.width, height: spec.height }, scale);
     const frames = [];
-    for (let frame = 0; frame < spec.frames; frame += 1) frames.push(await draw(page, art(frame / spec.frames)));
+    for (let frame = 0; frame < spec.frames; frame += 1) frames.push(await drawFrame(page, spec, scale, art(frame / spec.frames)));
     const { width, height } = frames[0];
     const video = animation({ width, height, fps: spec.fps }, frames.map(({ pixels }) => pixels));
     writeFileSync(new URL(`${name}.avi`, folder), video);
@@ -333,5 +363,6 @@ async function drawScale(percent) {
   }
 }
 
-await Promise.all(SCALES.map(drawScale));
+const asked = process.argv.slice(2).map(Number);
+for (const percent of asked.length ? asked : SCALES) await drawScale(percent);
 await browser.close();
