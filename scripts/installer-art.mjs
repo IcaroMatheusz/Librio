@@ -64,8 +64,8 @@ function bitmap(width, height, rgba) {
   return file;
 }
 
-/** Cena do topo da janela: o maguinho lê enquanto os livros se ajeitam na estante. */
-const SCENE = { width: 620, height: 210, frames: 80, fps: 20 };
+/** Cenas do topo da janela, uma por tela. Todas voltam ao ponto de partida no fim do ciclo. */
+const SCENE = { width: 620, height: 210, frames: 72, fps: 18 };
 const [hat, rightPage, leftPage] = mark.match(/M58 96[^"]*/)[0].split(/(?=M137|M119)/);
 const glasses = [...mark.matchAll(/ d="(M(?:58 160|117)[^"]*)"/g)].map((match) => match[1]).join("");
 const SCENE_SHELF = 192;
@@ -76,49 +76,124 @@ function pulse(time, start, length) {
   return at < length ? Math.sin((at / length) * Math.PI) : 0;
 }
 
-function sceneBooks(time, from, books, order) {
-  let x = from;
-  return books.map(([width, height, color, band], index) => {
-    const lift = pulse(time, order + index * 0.07, 0.16) * 12;
-    const top = SCENE_SHELF - height - lift;
-    const drawn = `<g transform="translate(${x} ${top})">
-      <rect width="${width}" height="${height}" rx="1.5" fill="${color}"/>
-      <rect y="8" width="${width}" height="2" fill="${band}"/>
-      <rect y="13" width="${width}" height="2" fill="${band}"/></g>`;
-    x += width + 2;
-    return drawn;
-  });
+/** Vai de 0 a 1 dentro do trecho, com início e fim suaves, e fica em 0 fora dele. */
+function sweep(time, start, length) {
+  const at = (((time - start) % 1) + 1) % 1;
+  return at < length ? (1 - Math.cos((at / length) * Math.PI)) / 2 : 0;
 }
 
-const SPARKS = [[212, 52, 0.05], [408, 46, 0.35], [232, 112, 0.6], [396, 116, 0.8], [424, 82, 0.15], [196, 86, 0.45]];
+const book = ([width, height, color, band]) => `<rect width="${width}" height="${height}" rx="1.5" fill="${color}"/>
+  <rect y="8" width="${width}" height="2" fill="${band}"/><rect y="13" width="${width}" height="2" fill="${band}"/>`;
+
 const LEFT_BOOKS = [...BOOKS, BOOKS[4], BOOKS[0]];
 const RIGHT_BOOKS = [BOOKS[1], ...BOOKS.slice(2), BOOKS[1], BOOKS[2]];
 
-function scene(time) {
-  const turn = time * Math.PI * 2;
-  const bob = Math.sin(turn * 2) * 3;
-  // O olhar percorre a linha, volta, e pisca duas vezes por ciclo.
-  const look = Math.sin(turn) * 9;
-  const blink = 1 - 0.88 * Math.max(pulse(time, 0.3, 0.06), pulse(time, 0.78, 0.06));
-  const tilt = Math.sin(turn) * 3 - pulse(time, 0.5, 0.14) * 7;
-  const flap = 1 - pulse(time, 0.5, 0.14) * 0.45;
-  const sparks = SPARKS.map(([x, y, start]) => {
-    const size = pulse(time, start, 0.3) * 6;
-    return `<path transform="translate(${x} ${y}) scale(${size})" fill="#FEE685" d="M0-1L.25-.25 1 0 .25 .25 0 1-.25 .25-1 0-.25-.25Z"/>`;
-  });
-  return `<rect width="620" height="210" fill="#171A27"/>
-    ${sceneBooks(time, 22, LEFT_BOOKS, 0).join("")}
-    ${sceneBooks(time, 430, RIGHT_BOOKS, 0.45).join("")}
-    ${sparks.join("")}
-    <g transform="translate(229 ${18 + bob}) scale(.63)">
-      <path fill="#A685FF" transform="rotate(${tilt} 128 110)" d="${hat}"/>
-      <path fill="#FEE685" fill-rule="evenodd" transform="translate(${look} 160) scale(1 ${blink}) translate(0 -160)" d="${glasses}"/>
-      <path fill="#A685FF" transform="translate(128 0) scale(${flap} 1) translate(-128 0)" d="${rightPage}"/>
-      <path fill="#A685FF" d="${leftPage}"/>
-    </g>
-    <rect y="${SCENE_SHELF}" width="620" height="4" fill="#A685FF"/>
-    <rect y="${SCENE_SHELF + 4}" width="620" height="14" fill="#202435"/>`;
+/** As duas fileiras de livros. `lift` diz quanto cada um sobe, pela posição dele na estante. */
+function shelf(lift) {
+  const row = (from, books, first) => {
+    let x = from;
+    return books.map((spec, index) => {
+      const drawn = `<g transform="translate(${x} ${SCENE_SHELF - spec[1] - lift(first + index)})">${book(spec)}</g>`;
+      x += spec[0] + 2;
+      return drawn;
+    }).join("");
+  };
+  return row(22, LEFT_BOOKS, 0) + row(430, RIGHT_BOOKS, LEFT_BOOKS.length);
 }
+
+const star = (x, y, size, turn = 0, color = "#FEE685") =>
+  `<path transform="translate(${x} ${y}) rotate(${turn}) scale(${size})" fill="${color}" d="M0-1L.25-.25 1 0 .25 .25 0 1-.25 .25-1 0-.25-.25Z"/>`;
+
+/** O maguinho. Tudo é opcional: sem nada, ele é a marca parada. */
+function wizard({ x = 0, y = 0, lean = 0, squash = 0, hatY = 0, hatTurn = 0, hatSpin = 0, look = 0, lookY = 0, blink = 0, page = 0 }) {
+  // A folha virada gira em torno da lombada, da direita para a esquerda.
+  const sheet = Math.cos(page * Math.PI);
+  return `<g transform="translate(${310 + x} ${178 + y}) scale(.56) rotate(${lean}) scale(${1 + squash * 0.6} ${1 - squash}) translate(-128 -254)">
+    <path fill="#A685FF" d="${leftPage}${rightPage}"/>
+    ${page > 0 ? `<path fill="#D9CCFF" transform="translate(128 ${-Math.sin(page * Math.PI) * 16}) scale(${sheet} 1) translate(-128 0)" d="${rightPage}"/>` : ""}
+    <path fill="#FEE685" fill-rule="evenodd" transform="translate(${look} ${160 + lookY}) scale(1 ${1 - blink * 0.88}) translate(0 -160)" d="${glasses}"/>
+    <path fill="#A685FF" transform="translate(0 ${hatY}) rotate(${hatTurn} 128 100) translate(128 0) scale(${Math.cos(hatSpin * Math.PI * 2)} 1) translate(-128 0)" d="${hat}"/>
+  </g>`;
+}
+
+const stage = (content) => `<rect width="620" height="210" fill="#171A27"/>${content}
+  <rect y="${SCENE_SHELF}" width="620" height="4" fill="#A685FF"/>
+  <rect y="${SCENE_SHELF + 4}" width="620" height="14" fill="#202435"/>`;
+
+const wave = (time, cycles = 1, offset = 0) => Math.sin((time * cycles + offset) * Math.PI * 2);
+const SPARKS = [[212, 52, 0.05], [408, 46, 0.35], [226, 118, 0.6], [402, 120, 0.8], [424, 82, 0.15], [196, 86, 0.45]];
+const twinkle = (time) => SPARKS.map(([x, y, start]) => star(x, y, pulse(time, start, 0.3) * 7, time * 90)).join("");
+
+/** Início: cumprimenta tirando o chapéu, depois lê e vira a página. */
+function greeting(time) {
+  const bow = pulse(time, 0.08, 0.26);
+  return stage(shelf((index) => pulse(time, 0.42 + index * 0.03, 0.12) * 12) + twinkle(time) + wizard({
+    y: wave(time, 2) * 2.5,
+    lean: bow * 7,
+    hatY: -bow * 34,
+    hatTurn: bow * 24 + wave(time) * 2,
+    look: time < 0.4 ? 0 : -wave((time - 0.4) / 0.6, 2) * 10,
+    lookY: pulse(time, 0.42, 0.55) * 5,
+    blink: Math.max(pulse(time, 0.16, 0.1), pulse(time, 0.58, 0.05), pulse(time, 0.93, 0.05)),
+    page: sweep(time, 0.68, 0.16),
+  }));
+}
+
+/** Progresso: rege com a varinha os livros que voam de um lado a outro da estante. */
+function magic(time) {
+  const flying = [BOOKS[3], BOOKS[2], BOOKS[0]].map((spec, index) => {
+    const at = (time + index / 3) % 1;
+    const x = -50 + at * 720;
+    const y = 74 - Math.sin(at * Math.PI) * 34 + wave(at, 2) * 9;
+    const trail = [1, 2, 3, 4].map((step) =>
+      star(x - step * 17, y + wave(at, 3, step * 0.21) * 9, 6.5 - step * 1.2, step * 40 + time * 360, step % 2 ? "#FEE685" : "#C4B4FF")).join("");
+    return `${trail}<g transform="translate(${x} ${y}) rotate(${at * 360 + 20}) scale(.62) translate(${-spec[0] / 2} ${-spec[1] / 2})">${book(spec)}</g>`;
+  }).join("");
+  const swing = wave(time, 3);
+  const wand = `<g transform="translate(${396 + wave(time, 3, 0.25) * 5} ${146 + wave(time, 2) * 4}) rotate(${26 + swing * 24})">
+    <rect x="-2.5" y="-46" width="5" height="52" rx="2.5" fill="#C4B4FF"/>${star(0, -50, 11 + wave(time, 6) * 2.5, time * 360)}</g>`;
+  return stage(shelf((index) => pulse(time, index * 0.055, 0.16) * 16) + flying + wizard({
+    x: wave(time) * 9,
+    y: wave(time, 3) * 5,
+    lean: wave(time, 1, 0.25) * 6,
+    hatY: -Math.abs(wave(time, 1.5)) * 7,
+    hatTurn: -wave(time, 3, 0.1) * 6,
+    look: wave(time, 3, 0.25) * 11,
+    lookY: -5,
+    blink: pulse(time, 0.47, 0.05),
+    page: sweep(time, 0.12, 0.18) || sweep(time, 0.45, 0.18) || sweep(time, 0.78, 0.18),
+  }) + wand);
+}
+
+const CONFETTI = Array.from({ length: 34 }, (_, index) => ({
+  x: (index * 97 + 31) % 620,
+  start: (index * 0.381) % 1,
+  drift: ((index * 53) % 30) - 15,
+  color: ["#FEE685", "#A685FF", "#D9CCFF", "#7C62C9"][index % 4],
+}));
+
+/** Fim: pula de alegria, e no segundo pulo o chapéu dá uma volta no ar. */
+function party(time) {
+  const jumps = [[0.08, 0.2, 20], [0.42, 0.32, 20], [0.82, 0.13, 12]];
+  const height = Math.max(...jumps.map(([start, length, top]) => pulse(time, start, length) * top));
+  // Encolhe antes de cada pulo e ao cair.
+  const squash = Math.max(...jumps.flatMap(([start, length]) => [pulse(time, start - 0.06, 0.06), pulse(time, start + length, 0.05)])) * 0.13;
+  const confetti = CONFETTI.map(({ x, start, drift, color }) => {
+    const at = (time + start) % 1;
+    return `<rect x="-3" y="-2" width="6" height="4" fill="${color}" transform="translate(${x + wave(at, 2) * drift} ${at * 200 - 8}) rotate(${at * 720 + start * 360})"/>`;
+  }).join("");
+  return stage(confetti + shelf((index) => (pulse(time, index * 0.03, 0.12) + pulse(time, 0.5 + index * 0.03, 0.12)) * 18) + twinkle(time) + wizard({
+    y: -height,
+    squash: squash - height * 0.0015,
+    lean: pulse(time, 0.08, 0.2) * -7 + pulse(time, 0.82, 0.13) * 7,
+    hatY: -pulse(time, 0.46, 0.28) * 18,
+    hatSpin: sweep(time, 0.46, 0.28),
+    blink: Math.max(pulse(time, 0.1, 0.16), pulse(time, 0.84, 0.1)),
+    page: sweep(time, 0.3, 0.12),
+  }));
+}
+
+const SCENES = { inicio: greeting, magia: magic, festa: party };
 
 /** Preenchimento da barra de progresso: um brilho lilás e amarelo que corre para a direita. */
 const LOADER = { width: 572, height: 12, frames: 40, fps: 25 };
@@ -247,7 +322,7 @@ async function drawScale(percent) {
     await page.close();
   }
 
-  for (const [name, spec, art] of [["cena", SCENE, scene], ["barra", LOADER, loader]]) {
+  for (const [name, spec, art] of [...Object.entries(SCENES).map(([name, art]) => [name, SCENE, art]), ["barra", LOADER, loader]]) {
     const page = await openPage({ width: spec.width, height: spec.height }, scale);
     const frames = [];
     for (let frame = 0; frame < spec.frames; frame += 1) frames.push(await draw(page, art(frame / spec.frames)));

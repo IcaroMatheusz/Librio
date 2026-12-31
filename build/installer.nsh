@@ -1,7 +1,6 @@
 ; Janela própria do instalador e do desinstalador. O electron-builder inclui este arquivo sozinho.
 ;
-; São três telas (início, progresso e fim) sob a mesma cena animada, que pertence à janela e por
-; isso não recomeça a cada tela. Botões e animações saem de scripts/installer-art.mjs, uma pasta
+; São três telas (início, progresso e fim), cada uma com uma cena do maguinho no topo. Botões e animações saem de scripts/installer-art.mjs, uma pasta
 ; por ampliação de tela. A atualização roda em silêncio e não mostra nada disto.
 
 !include MUI2.nsh
@@ -29,6 +28,7 @@ Var titleFont
 Var textFont
 Var pageDialog
 Var footerPanel
+Var sceneControl
 
 ; Medida em pixels na ampliação atual.
 !macro scaled OUT VALUE
@@ -128,8 +128,19 @@ Var footerPanel
   Pop ${OUT}
 !macroend
 
+!macro showScene FILE
+  SendMessage $sceneControl 0x467 0 "STR:$PLUGINSDIR\${FILE}.avi"
+!macroend
+
+; O desinstalador fica só com a cena de início, para pesar menos.
 !macro extractArt SCALE
-  File "${BUILD_RESOURCES_DIR}\installer\${SCALE}\*.*"
+  !ifdef BUILD_UNINSTALLER
+    !define ART_FILTER "/x festa.avi /x magia.avi"
+  !else
+    !define ART_FILTER ""
+  !endif
+  File ${ART_FILTER} "${BUILD_RESOURCES_DIR}\installer\${SCALE}\*.*"
+  !undef ART_FILTER
 !macroend
 
 !macro windowFunctions UN
@@ -201,7 +212,7 @@ Var footerPanel
     IntOp $2 $2 / 2
     System::Call 'user32::SetWindowPos(p $HWNDPARENT, p 0, i r1, i r2, i r3, i r4, i 0x24)'
 
-    !insertmacro playAnimation $0 $HWNDPARENT "cena" 0 0 620 210
+    !insertmacro playAnimation $sceneControl $HWNDPARENT "inicio" 0 0 620 210
 
     ; A janela do NSIS não limpa o que sobra em volta dos botões recortados. Este fundo limpa.
     System::Call 'user32::CreateWindowEx(i 0, t "STATIC", t "", i 0x54000000, i 0, i 0, i 0, i 0, p $HWNDPARENT, p 0, p 0, p 0) p .r0'
@@ -219,6 +230,9 @@ Var footerPanel
     SetCtlColors $0 "${LIBRIO_INK}" "${LIBRIO_CANVAS}"
     !insertmacro place $0 0 210 620 134
     SetDetailsPrint none
+    !ifndef BUILD_UNINSTALLER
+      !insertmacro showScene "magia"
+    !endif
     GetDlgItem $1 $0 1016
     ShowWindow $1 ${SW_HIDE}
     GetDlgItem $1 $0 1027
@@ -361,6 +375,7 @@ Var footerPanel
 
   !macro customFinishPage
     Function finishPage
+      !insertmacro showScene "festa"
       !insertmacro createPage "Sua estante está pronta" "O Librio foi instalado e, daqui para a frente, se atualiza sozinho. Boas leituras!"
       ${NSD_CreateLink} 0 0 0 0 "Ver as novidades de cada versão"
       Pop $R8
