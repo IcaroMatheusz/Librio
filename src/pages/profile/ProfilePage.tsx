@@ -13,6 +13,7 @@ import {
   uploadProfilePhoto,
   type Profile,
 } from "../../services/profileService";
+import { VERSIONS_URL } from "../../services/releases";
 import { useShelf } from "../../shelf/shelfContext";
 import { Button, Field, IconButton, Notice, Switch } from "../../ui/controls";
 import { buttonClass } from "../../ui/styles";
@@ -344,9 +345,14 @@ export default function ProfilePage() {
           <p className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-sm text-mute">
             {memberSince ? `No Librio desde ${memberSince}` : ""}
             {window.librioDesktop && (
-              <Button icon={RefreshCw} onClick={() => void updates.checkForUpdates()}>
-                Versão {updates.version}: procurar atualização
-              </Button>
+              <span className="flex flex-wrap items-center gap-3">
+                <a href={VERSIONS_URL} target="_blank" rel="noreferrer" className={buttonClass("quiet")}>
+                  Novidades das versões
+                </a>
+                <Button icon={RefreshCw} onClick={() => void updates.checkForUpdates()}>
+                  Versão {updates.version}: procurar atualização
+                </Button>
+              </span>
             )}
           </p>
         </div>

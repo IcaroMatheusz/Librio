@@ -8,6 +8,9 @@ export const LATEST_APK_URL = `${RELEASES_URL}/download/Librio-Android.apk`;
 /** Novidades de cada versão, no próprio site. */
 export const VERSIONS_PATH = "/versoes";
 
+/** A mesma página para quem está no app instalado, que não tem as rotas do site. */
+export const VERSIONS_URL = `https://librio-red.vercel.app${VERSIONS_PATH}`;
+
 /** Endereços dos instaladores de uma versão. Os nomes são definidos em .github/workflows/desktop-release.yml. */
 export function releaseFiles(version: string): Required<Release> {
   const base = `https://github.com/IcaroMatheusz/Librio/releases/download/v${version}`;

@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
-import { Image, Pressable, Text, View, StyleSheet } from 'react-native';
+import { Image, Linking, Pressable, Text, View, StyleSheet } from 'react-native';
 import { FormScrollView } from '../src/components/FormScrollView';
 import { Lucide } from '@react-native-vector-icons/lucide';
 import { LoadingIndicator, Skeleton, SkeletonBlock } from '../src/components/Loading';
 import { pageTurnLabels } from '../src/lib/pageNavigation';
+import { VERSIONS_URL } from '../src/lib/updates';
 import { useReaderSettings } from '../src/components/ReaderSettings';
 import { router, useFocusEffect } from 'expo-router';
 import { Action, Screen, useResponsiveLayout } from '../src/components/atoms';
@@ -128,6 +129,8 @@ function ProfilePage() {
               <SettingRow icon="book-open" label="Preferências de leitura" detail={'Troca de página: ' + pageTurnLabels[turn]} onPress={openPreferences} />
               <SettingRow icon="hard-drive" label="Armazenamento e sincronização" detail="Espaço usado, cópias e nuvem"
                 onPress={() => router.dismissTo({ pathname: '/library', params: { settings: 'storage' } })} />
+              <SettingRow icon="external-link" label="Novidades das versões" detail="Abre o site do Librio"
+                onPress={() => void Linking.openURL(VERSIONS_URL).catch(() => notify('Página indisponível', 'Confira sua conexão e tente novamente.'))} />
               <SettingRow icon="log-out" label="Sair da conta" danger
                 onPress={() => notify('Sair da conta?', 'Você poderá continuar lendo seus arquivos locais.', { label: 'Sair', run: () => void signOut() })} />
             </View>

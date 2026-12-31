@@ -92,7 +92,9 @@
     "artifactName": "${productName} Setup ${version}.${ext}",
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "installerLanguages": [
+        "pt_BR"
+      ]
     }
   },
   "allowScripts": {

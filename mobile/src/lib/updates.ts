@@ -3,6 +3,8 @@ import * as Updates from 'expo-updates';
 import { isVersionNewer } from './appVersion';
 
 const LATEST_RELEASE_API = 'https://api.github.com/repos/IcaroMatheusz/Librio/releases/latest';
+/** Página do site com as novidades e os downloads de cada versão. */
+export const VERSIONS_URL = 'https://librio-red.vercel.app/versoes';
 const APK_ASSET_NAME = 'librio-android.apk';
 const DISMISSED_VERSION_KEY = 'librio.dismissed-android-update';
 

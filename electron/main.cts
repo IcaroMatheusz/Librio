@@ -423,7 +423,8 @@ function registerDesktopUpdateHandlers(): void {
     if (currentUpdateStatus.status !== "downloaded") {
       throw new Error("Ainda não há uma atualização pronta para instalar.");
     }
-    autoUpdater.quitAndInstall();
+    // Instalação silenciosa: fecha o app, troca a versão e abre o Librio de novo, sem o assistente.
+    autoUpdater.quitAndInstall(true, true);
   });
 }
 
