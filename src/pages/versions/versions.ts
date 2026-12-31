@@ -17,6 +17,17 @@ export interface Version {
 /** Novidades de cada versão, da mais nova para a mais antiga. Acrescente a próxima no topo antes de criar a tag. */
 export const VERSIONS: Version[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-31",
+    title: "A logo da obra também no celular",
+    changes: {
+      mobile: [
+        "Coloque a logo da obra no lugar do título: use uma imagem sua ou recorte da capa com o dedo, tirando o fundo.",
+        "O banner e a logo ficam juntos em Aparência, nas obras, séries e volumes.",
+      ],
+    },
+  },
+  {
     version: "0.18.0",
     date: "2026-12-31",
     title: "Instalador novo e atualização sem cliques",
