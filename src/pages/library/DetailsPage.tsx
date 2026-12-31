@@ -6,6 +6,7 @@ import { catalogReference } from "@shared/publicBibliography";
 
 import { Cover } from "../../components/Cover";
 import { BannerImage } from "../../components/shelf/Banner";
+import { TitleLogo } from "../../components/shelf/TitleLogo";
 import { ShelfTile } from "../../components/shelf/ShelfTile";
 import { NotebookPanel } from "../../notebook/NotebookPanel";
 import { useNotebook } from "../../notebook/useNotebook";
@@ -90,7 +91,9 @@ function Hero({
         <div className="mt-3 flex flex-col gap-6 sm:flex-row sm:items-end sm:gap-8">
           <Cover entry={coverEntry} title={title} source={cover} className="w-32 shadow-md shadow-black/40 sm:w-44 lg:w-52" />
           <div className="min-w-0 flex-1">
-            <h1 className="max-w-4xl text-2xl leading-tight font-extrabold tracking-tight break-words sm:text-3xl lg:text-4xl">{title}</h1>
+            <h1 className="max-w-4xl text-2xl leading-tight font-extrabold tracking-tight break-words sm:text-3xl lg:text-4xl">
+              <TitleLogo source={editorial.logo} title={title} className="max-h-36 max-w-[min(100%,28rem)]" />
+            </h1>
             {editorial.author && <p className="mt-2 text-base text-white/95">{editorial.author}</p>}
             <p className="mt-2 text-sm text-slate-200">{facts.filter(Boolean).join(" · ")}</p>
             {issue && <p className="mt-0.5 text-sm text-slate-200">{issue}</p>}
@@ -117,7 +120,7 @@ function Hero({
               </Button>
               {onBanner && (
                 <Button icon={ImageIcon} onClick={onBanner} className="min-h-10! border-white/35! text-white! hover:bg-white/10!">
-                  Banner
+                  Banner e logo
                 </Button>
               )}
               {reference && (

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Search, Trash2 } from "lucide-react";
+import { BookImage, ExternalLink, Search, Trash2 } from "lucide-react";
 import { bannerFits, bannerFrame, bannerMaxZoom, bannerMinimum, type BannerFrame } from "@shared/bannerFraming";
 import { mangaSearchTitle, searchMangaBanners, type MangaBanner } from "@shared/mangaBanners";
 
 import { saveBanner, useArt } from "../../shelf/art";
+import type { ShelfEntry } from "../../shelf/shelfData";
 import { Button, Field } from "../../ui/controls";
 import { errorText } from "../../ui/toastContext";
 import { BannerImage } from "./Banner";
+import { BookArtPicker } from "./BookArtPicker";
 import { ImagePicker } from "./ImagePicker";
 
 export interface BannerValue {
@@ -17,10 +19,11 @@ export interface BannerValue {
 const minimum = `${bannerMinimum.width} × ${bannerMinimum.height} px`;
 
 /** Escolher, enquadrar, trocar e remover o banner de uma obra ou coleção. */
-export function BannerField({ value, title, onChange }: { value: BannerValue; title: string; onChange: (value: BannerValue) => void }) {
+export function BannerField({ value, title, entry, onChange }: { value: BannerValue; title: string; /** Obra de onde sai a arte. */ entry?: ShelfEntry; onChange: (value: BannerValue) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [searching, setSearching] = useState(false);
+  const [panel, setPanel] = useState<"art" | "manga">();
+  const toggle = (next: "art" | "manga") => setPanel(panel === next ? undefined : next);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -29,14 +32,14 @@ export function BannerField({ value, title, onChange }: { value: BannerValue; ti
     };
   }, []);
 
-  async function use(load: () => Promise<Blob>) {
+  async function use(load: () => Promise<Blob>, frame = bannerFrame()) {
     setBusy(true);
     setError(undefined);
     try {
       const banner = await saveBanner(await load());
       if (!alive.current) return;
-      onChange({ banner, bannerFrame: bannerFrame() });
-      setSearching(false);
+      onChange({ banner, bannerFrame: frame });
+      setPanel(undefined);
     } catch (failure) {
       if (alive.current) setError(errorText(failure));
     } finally {
@@ -55,7 +58,12 @@ export function BannerField({ value, title, onChange }: { value: BannerValue; ti
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <ImagePicker label={value.banner ? "Trocar imagem" : "Escolher imagem"} busy={busy} onPick={(file) => void use(async () => file)} />
-        <Button icon={Search} aria-expanded={searching} onClick={() => setSearching(!searching)}>
+        {entry && (
+          <Button icon={BookImage} aria-expanded={panel === "art"} onClick={() => toggle("art")}>
+            Usar arte da obra
+          </Button>
+        )}
+        <Button icon={Search} aria-expanded={panel === "manga"} onClick={() => toggle("manga")}>
           Buscar banner de mangá
         </Button>
         {value.banner && (
@@ -66,7 +74,10 @@ export function BannerField({ value, title, onChange }: { value: BannerValue; ti
       </div>
       <p className="mt-2 text-xs text-mute">Imagens a partir de {minimum}, para não perder nitidez no card.</p>
       {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-      {searching && (
+      {panel === "art" && entry && (
+        <BookArtPicker key={entry.key} entry={entry} busy={busy} onPick={({ image, frame }) => void use(async () => image, frame)} />
+      )}
+      {panel === "manga" && (
         <MangaBannerSearch
           title={title}
           busy={busy}

@@ -12,6 +12,7 @@ import { IconButton, ProgressBar } from "../../ui/controls";
 import { anchorBelow } from "../../ui/styles";
 import { Cover } from "../Cover";
 import { BannerImage } from "./Banner";
+import { TitleLogo } from "./TitleLogo";
 
 /** A leitura mais recente aberta sobre a mesa, com as demais ao alcance. */
 export function ContinueReading() {
@@ -27,7 +28,7 @@ export function ContinueReading() {
   };
   const collection = first.context && first.context.kind !== "category" ? contextTitle(shelf, first.context) : undefined;
 
-  const { banner, bannerFrame } = first.entry.editorial;
+  const { banner, bannerFrame, logo } = first.entry.editorial;
 
   return (
     <section aria-labelledby="continue-title" className="relative isolate mt-6 grid gap-6 rounded-2xl bg-[linear-gradient(115deg,#211D30,#32274F_65%,#2B1F24)] p-5 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:p-6">
@@ -45,7 +46,9 @@ export function ContinueReading() {
           <Cover entry={first.entry} className="w-28 shadow-md shadow-black/30 sm:w-36" />
         </Link>
         <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-3 text-xl leading-tight font-extrabold tracking-tight sm:text-2xl">{first.entry.title}</h3>
+          <h3 className="line-clamp-3 text-xl leading-tight font-extrabold tracking-tight sm:text-2xl">
+            <TitleLogo source={logo} title={first.entry.title} className="max-h-24 max-w-[min(100%,20rem)]" />
+          </h3>
           <p className="mt-1.5 truncate text-sm text-slate-200">
             {[collection, first.entry.detail].filter(Boolean).join(" · ")}
           </p>

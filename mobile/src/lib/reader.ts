@@ -1,6 +1,7 @@
 import { File, type Directory } from 'expo-file-system';
 import { Image } from 'react-native';
 import { fromByteArray } from 'base64-js';
+import { openingPages, spread } from './bannerArt';
 import { ZipBook } from './zipBook';
 import { nativeMedia } from './nativeMedia';
 import { epubView } from './epubView';
@@ -189,6 +190,28 @@ export async function extractEpubCover(uri: string, folder: Directory, signal: A
     const target = new File(folder, `cover.${entry.name.split('.').pop()?.toLowerCase()}`);
     await archive.extract(entry, target, signal);
     return target.uri;
+  } finally {
+    archive.close();
+  }
+}
+
+/** Illustrations of the book, in file order and without the cover or small ornaments. */
+export async function extractEpubImages(uri: string, folder: Directory, limit: number, signal: AbortSignal) {
+  const archive = await ZipBook.open(uri);
+  try {
+    const { cover, images } = await epubPackage(archive);
+    const entries = images.flatMap((path) => {
+      const entry = path !== cover && !/cover|capa/i.test(path) ? archive.entries.get(path) : undefined;
+      return entry && entry.size >= 40 * 1024 ? [entry] : [];
+    });
+    const found: string[] = [];
+    for (const entry of spread(entries.slice(0, openingPages(entries.length)), limit)) {
+      if (signal.aborted) break;
+      const target = new File(folder, `art-${found.length + 1}.${entry.name.split('.').pop()?.toLowerCase()}`);
+      await archive.extract(entry, target, signal);
+      found.push(target.uri);
+    }
+    return found;
   } finally {
     archive.close();
   }

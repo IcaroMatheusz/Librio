@@ -297,7 +297,7 @@ function Details() {
       }} />
     </AppSheet>}
     {!!form && <CollectionForm key={form.id} group={form} entries={entries} initialSection={formSection} close={() => setForm(undefined)} save={save} />}
-    {!!edit && <WorkEditor initial={edit} close={() => setEdit(undefined)} save={saveWork} />}
+    {!!edit && <WorkEditor initial={edit} local={work?.local} close={() => setEdit(undefined)} save={saveWork} />}
   </Screen>;
 }
 

@@ -16,7 +16,8 @@ import { useReaderChrome } from "../../reader/useReaderChrome";
 import { useReadingSession } from "../../reader/useReadingSession";
 import { getBookFile } from "../../services/booksService";
 import { extractEpub, type EpubDocument } from "../../services/epubReaderService";
-import { getLocalBookFile, relocateLocalBook } from "../../services/localBooksService";
+import { relocateLocalBook } from "../../services/localBooksService";
+import { readEntryFile } from "../../shelf/entryFile";
 import { canRead, contextTitle, defaultContext, editionsIn, readPath } from "../../shelf/reading";
 import { useShelf } from "../../shelf/shelfContext";
 import type { ShelfEntry } from "../../shelf/shelfData";
@@ -29,18 +30,7 @@ type Opened =
   | { kind: "epub"; book: EpubDocument };
 
 async function openEntry(entry: ShelfEntry, onProgress: (stage: string, percent: number | null) => void): Promise<Opened> {
-  let file: Blob;
-  if (entry.device?.available) {
-    onProgress("Abrindo o arquivo", null);
-    file = await getLocalBookFile(entry.device.id);
-  } else if (entry.cloud) {
-    onProgress("Baixando a obra", 0);
-    file = await getBookFile(entry.cloud.file_path, entry.cloud.file_size, ({ percent }) =>
-      onProgress("Baixando a obra", percent),
-    );
-  } else {
-    throw new Error("O arquivo desta obra não está mais no local onde foi adicionado.");
-  }
+  const file = await readEntryFile(entry, onProgress);
   if (entry.format === "epub") {
     const book = await extractEpub(
       file,

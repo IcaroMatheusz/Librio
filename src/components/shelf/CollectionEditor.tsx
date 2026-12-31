@@ -6,6 +6,7 @@ import { saveCollection, type Collection, type Editorial, type Member } from "@s
 import { compareIssues, seriesEvidence } from "@shared/seriesSuggestions";
 
 import { saveArt } from "../../shelf/art";
+import { canRead } from "../../shelf/reading";
 import { useShelf } from "../../shelf/shelfContext";
 import { Button, Dialog, Field, IconButton, Segmented, TextArea } from "../../ui/controls";
 import { errorText, useToast } from "../../ui/toastContext";
@@ -13,6 +14,7 @@ import { Cover } from "../Cover";
 import { BannerField } from "./BannerField";
 import { BibliographyPicker } from "./BibliographyPicker";
 import { ImagePicker } from "./ImagePicker";
+import { LogoField } from "./LogoField";
 
 type Section = "works" | "info" | "art";
 
@@ -37,6 +39,8 @@ export function CollectionEditor({ collection, isNew, onClose }: { collection: C
     () => filterLibrary(shelf.entries, query, "all", { ...defaultLibraryFilters, sort: "title" }).filter(({ key }) => !included.has(key)),
     [included, query, shelf.entries],
   );
+  // A arte da coleção sai da primeira obra que der para abrir.
+  const artEntry = draft.members.map(({ work }) => shelf.lookup.get(work)).find((entry) => entry && canRead(entry));
   const set = (field: keyof Editorial) => (event: { target: { value: string } }) =>
     setDraft((current) => ({ ...current, [field]: event.target.value }));
   const setMembers = (change: (members: Member[]) => Member[]) =>
@@ -291,8 +295,13 @@ export function CollectionEditor({ collection, isNew, onClose }: { collection: C
               <BannerField
                 value={{ banner: draft.banner, bannerFrame: draft.bannerFrame }}
                 title={draft.title}
+                entry={artEntry}
                 onChange={({ banner, bannerFrame }) => setDraft((current) => ({ ...current, banner, bannerFrame }))}
               />
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-bold">Logo</h3>
+              <LogoField value={draft.logo} title={draft.title} entry={artEntry} onChange={(logo) => setDraft((current) => ({ ...current, logo }))} />
             </div>
           </div>
         )}

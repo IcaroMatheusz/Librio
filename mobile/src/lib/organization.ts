@@ -5,7 +5,7 @@ import type { BannerFrame } from './bannerFraming';
 export type Editorial = {
   title?: string; author?: string; publisher?: string; year?: string; description?: string;
   language?: string; isbn?: string; identifier?: string; series?: string; issue?: string; run?: string;
-  illustrator?: string; cover?: string; banner?: string; category?: string;
+  illustrator?: string; cover?: string; banner?: string; logo?: string; category?: string;
   date?: string; reference?: string;
   bannerFrame?: BannerFrame;
 };

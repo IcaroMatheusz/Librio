@@ -223,7 +223,7 @@ export function ShelfActionsProvider({ children }: { children: ReactNode }) {
         { label: "Ver detalhes", icon: Info, onSelect: () => navigate(workPath(entry.key)) },
         { label: "Editar obra", icon: Pencil, separated: true, onSelect: () => setOpen({ kind: "work", entry }) },
         {
-          label: entry.editorial.banner ? "Trocar ou remover banner" : "Escolher banner",
+          label: "Banner e logo",
           icon: ImageIcon,
           onSelect: () => setOpen({ kind: "banner", entry }),
         },

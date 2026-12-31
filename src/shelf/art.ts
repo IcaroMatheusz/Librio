@@ -33,6 +33,14 @@ export async function saveBanner(image: Blob): Promise<string> {
   });
 }
 
+/** A logo aparece no lugar do título, então não pode ser minúscula. */
+export async function saveLogo(image: Blob): Promise<string> {
+  return store(image, (width, height) => {
+    if (width < 240 || height < 40) throw new Error(`Esta logo tem ${width} × ${height} px. Escolha uma com pelo menos 240 × 40 px.`);
+    return Math.min(1, 1400 / Math.max(width, height));
+  });
+}
+
 async function store(image: Blob, scaleFor: (width: number, height: number) => number): Promise<string> {
   if (!image.type.startsWith("image/")) throw new Error("Escolha um arquivo de imagem.");
   if (image.size > 25 * 1024 * 1024) throw new Error("Escolha uma imagem de até 25 MB.");

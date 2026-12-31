@@ -11,7 +11,9 @@ import { AppSheet, useFeedback } from './AppSheet';
 import { FormField } from './AccountForm';
 import { SegmentControl } from './SegmentControl';
 import { BibliographyPicker } from './BibliographyPicker';
+import type { LocalBook } from '../lib/types';
 import { BannerSearch } from './BannerSearch';
+import { BookArtPicker } from './BookArtPicker';
 import { BannerPreview } from './EditorialBanner';
 
 const sections = [
@@ -38,6 +40,7 @@ export function CollectionForm({ group, entries, close, save, initialSection = '
   const [busy, setBusy] = useState(false);
   const { colors } = useLibraryTheme();
   const chosen = useMemo(() => new Set(draft.members.map(({ work }) => work)), [draft.members]);
+  const artBook = draft.members.map(({ work }) => indexed.get(work)?.local).find((book) => book && !book.copyRemoved);
   const term = editorialSearch(query);
   const available = entries.filter((entry) => !chosen.has(entry.key) && editorialSearch(entry.title + ' ' + (entry.detail ?? '')).includes(term));
   function move(index: number, delta: -1 | 1) {
@@ -60,7 +63,7 @@ export function CollectionForm({ group, entries, close, save, initialSection = '
     </View>}>
     <SegmentControl label="Seções da edição" value={section} options={group.kind === 'series' ? sections : sections.slice(0, 3)} onChange={setSection} stretch />
     {section === 'info' && <MetadataFields data={draft} change={(fields) => setDraft({ ...draft, ...fields })} />}
-    {section === 'art' && <ArtworkFields data={draft} change={(fields) => setDraft({ ...draft, ...fields })} />}
+    {section === 'art' && <ArtworkFields data={draft} local={artBook} change={(fields) => setDraft({ ...draft, ...fields })} />}
     {section === 'lookup' && <BibliographyPicker current={draft} apply={(found) => { setDraft({ ...draft, ...found }); setSection('info'); }} />}
     {section === 'works' && <>
       {draft.members.map(({ work, issue }, index) => {
@@ -99,8 +102,8 @@ export function CollectionForm({ group, entries, close, save, initialSection = '
   </AppSheet>;
 }
 
-export function WorkEditor({ initial, close, save }: {
-  initial: Editorial; close: () => void; save: (patch: Editorial) => Promise<unknown>;
+export function WorkEditor({ initial, local, close, save }: {
+  initial: Editorial; local?: LocalBook; close: () => void; save: (patch: Editorial) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState(initial);
   const [section, setSection] = useState<'info' | 'art' | 'lookup'>('info');
@@ -126,7 +129,7 @@ export function WorkEditor({ initial, close, save }: {
       <MetadataFields data={draft} change={setDraft} />
       <FormField label="Categoria" value={draft.category ?? ''} maxLength={100} onChangeText={(category) => setDraft({ ...draft, category })} />
     </>}
-    {section === 'art' && <ArtworkFields data={draft} change={setDraft} />}
+    {section === 'art' && <ArtworkFields data={draft} local={local} change={setDraft} />}
     {section === 'lookup' && <BibliographyPicker current={draft} apply={(found) => { setDraft(found); setSection('info'); }} />}
   </AppSheet>;
 }
@@ -139,10 +142,11 @@ function MetadataFields({ data, change }: { data: Editorial; change: (data: Edit
     onChangeText={(value) => change(field === 'date' ? { ...data, date: value, year: value.match(/^\d{4}/)?.[0] ?? '' } : { ...data, [field]: value })} />)}</>;
 }
 
-function ArtworkFields({ data, change }: { data: Editorial; change: (data: Editorial) => void }) {
+function ArtworkFields({ data, local, change }: { data: Editorial; local?: LocalBook; change: (data: Editorial) => void }) {
   const notify = useFeedback();
   const [busy, setBusy] = useState(false);
-  const [searching, setSearching] = useState(false);
+  const [panel, setPanel] = useState<'art' | 'manga'>();
+  const pickBanner = (banner: string) => { setPanel(undefined); change({ ...data, banner, bannerFrame: undefined }); };
   async function artwork(field: 'cover' | 'banner') {
     if (busy) return;
     setBusy(true);
@@ -169,11 +173,13 @@ function ArtworkFields({ data, change }: { data: Editorial; change: (data: Edito
     <View style={s.actions}>
       <LibraryButton label="Escolher capa" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('cover')} />
       <LibraryButton label="Escolher banner" icon="image" variant="secondary" disabled={busy} onPress={() => void artwork('banner')} />
-      <LibraryButton label="Buscar banner de mangá" icon="search" variant="secondary" disabled={busy} onPress={() => setSearching(!searching)} />
+      {local && !local.copyRemoved && <LibraryButton label="Usar arte da obra" icon="book-image" variant="secondary" disabled={busy} onPress={() => setPanel(panel === 'art' ? undefined : 'art')} />}
+      <LibraryButton label="Buscar banner de mangá" icon="search" variant="secondary" disabled={busy} onPress={() => setPanel(panel === 'manga' ? undefined : 'manga')} />
       {data.cover && <LibraryButton label="Limpar capa" variant="quiet" onPress={() => change({ ...data, cover: '' })} />}
       {data.banner && <LibraryButton label="Limpar banner" variant="quiet" onPress={() => change({ ...data, banner: '', bannerFrame: undefined })} />}
     </View>
-    {searching && <BannerSearch title={data.series || data.title || ''} onPick={(banner) => { setSearching(false); change({ ...data, banner, bannerFrame: undefined }); }} />}
+    {panel === 'art' && local && <BookArtPicker book={local} onPick={pickBanner} />}
+    {panel === 'manga' && <BannerSearch title={data.series || data.title || ''} onPick={pickBanner} />}
   </>;
 }
 

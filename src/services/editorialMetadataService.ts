@@ -69,6 +69,21 @@ export async function extractEditorial(file: Blob, format: string): Promise<Edit
   }
 }
 
+/** Ilustrações do livro, na ordem do arquivo e sem a capa. */
+export async function extractEpubImages(file: Blob): Promise<Blob[]> {
+  return withArchive(file, async (entries) => {
+    const images: Blob[] = [];
+    for (const [name, entry] of entries) {
+      const extension = name.match(/\.(jpe?g|png|webp)$/i)?.[1].toLowerCase();
+      // Imagens pequenas são vinhetas; nem vale abrir.
+      if (!extension || /cover|capa/i.test(name) || entry.uncompressedSize < 40 * 1024 || entry.uncompressedSize > COVER_LIMIT) continue;
+      images.push(await entry.getData(new BlobWriter(`image/${extension === "jpg" ? "jpeg" : extension}`)));
+      if (images.length >= 80) break;
+    }
+    return images;
+  });
+}
+
 export async function extractEpubCover(file: Blob): Promise<Blob | null> {
   return withArchive(file, async (entries) => {
     const { path, xml } = await readPackage(entries);
